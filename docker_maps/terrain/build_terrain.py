@@ -185,11 +185,21 @@ def fill_voids(job):
 
 
 def elevation_files(folder):
-    """Ignores anything else in the folder, e.g. GraphHopper's caches and partial downloads."""
+    """Ignores anything else in the folder, e.g. GraphHopper's caches and partial downloads.
+
+    With an area.txt (written by maps-download), only the files it names: the folder can also
+    hold files from a bigger area set up before.
+    """
+    try:
+        with open(f"{folder}/area.txt") as f:
+            area = set(f.read().split())
+    except OSError:
+        area = None
     return sorted(
         path
         for path in glob.glob(f"{folder}/*")
         if path.endswith((".hgt.zip", ".hgt", ".tif", ".tiff"))
+        and (area is None or os.path.basename(path)[:7] in area)
     )
 
 

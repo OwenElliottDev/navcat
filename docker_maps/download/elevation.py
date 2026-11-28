@@ -1,6 +1,10 @@
-"""Downloads every SRTM elevation file in some bounding boxes that's missing or damaged.
+"""Downloads every SRTM elevation file in some areas that's missing or damaged.
 
-Usage: elevation.py FOLDER WEST,SOUTH,EAST,NORTH [WEST,SOUTH,EAST,NORTH ...]
+Usage: elevation.py FOLDER AREA [AREA ...]
+
+Each AREA is an extract's outline as an Osmosis .poly file (Geofabrik publishes one for each), or
+a WEST,SOUTH,EAST,NORTH box. The names of the files the areas need go in FOLDER/area.txt, so the
+terrain is built from those and not whatever else is in the folder.
 
 GraphHopper only downloads the files its roads pass through, and the terrain is built from the
 same folder, so an area without roads (e.g. the outback) would be a square pit at sea level. Files get
@@ -43,6 +47,69 @@ def available() -> dict[str, str]:
     if not files:
         sys.exit(f"No SRTM file lists in {NAMES}")
     return files
+
+
+def box_cells(bbox: str) -> set[tuple[int, int]]:
+    """The 1x1 degree cells (west edge, south edge) a WEST,SOUTH,EAST,NORTH box covers."""
+    west, south, east, north = (float(n) for n in bbox.split(","))
+    if east < west:  # the box crosses the 180th meridian
+        east += 360
+    return {
+        (lng, lat)
+        for lat in range(math.floor(south), math.ceil(north))
+        for lng in range(math.floor(west), math.ceil(east))
+    }
+
+
+def read_poly(path: Path) -> list[list[tuple[float, float]]]:
+    """The rings (outlines and holes) of an Osmosis .poly file, as (lng, lat) points."""
+    rings, ring = [], None
+    for line in path.read_text().splitlines()[1:]:  # the first line is the polygon's name
+        words = line.split()
+        if not words:
+            continue
+        if words[0] == "END":
+            if ring is not None:
+                rings.append(ring)
+            ring = None
+        elif ring is None:
+            ring = []  # a section's name; one starting with ! is a hole
+        else:
+            ring.append((float(words[0]), float(words[1])))
+    return rings
+
+
+def poly_cells(rings: list[list[tuple[float, float]]]) -> set[tuple[int, int]]:
+    """The 1x1 degree cells that overlap a polygon: those along its edges, and those inside it.
+
+    Longitudes aren't wrapped, as an outline that crosses the 180th meridian (e.g. Alaska's
+    Aleutians) may carry on past it; cell_name wraps them.
+    """
+    edges = [(a, b) for ring in rings for a, b in zip(ring, ring[1:] + ring[:1])]
+    cells = set()
+    # Along the edges, in steps shorter than a cell
+    for (x1, y1), (x2, y2) in edges:
+        steps = math.ceil(max(abs(x2 - x1), abs(y2 - y1)) / 0.25) + 1
+        for i in range(steps + 1):
+            t = i / steps
+            cells.add((math.floor(x1 + (x2 - x1) * t), math.floor(y1 + (y2 - y1) * t)))
+    # Inside: a cell whose centre is inside, found a row at a time (even-odd, so holes count)
+    lats = [y for ring in rings for _, y in ring]
+    for lat in range(math.floor(min(lats)), math.ceil(max(lats))):
+        y = lat + 0.5
+        crossings = sorted(
+            x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+            for (x1, y1), (x2, y2) in edges
+            if (y1 <= y < y2) or (y2 <= y < y1)
+        )
+        for start, end in zip(crossings[::2], crossings[1::2]):
+            for lng in range(math.ceil(start - 0.5), math.floor(end - 0.5) + 1):
+                cells.add((lng, lat))
+    return cells
+
+
+def area_cells(area: str) -> set[tuple[int, int]]:
+    return poly_cells(read_poly(Path(area))) if area.endswith(".poly") else box_cells(area)
 
 
 def is_valid(path: Path) -> bool:
@@ -89,27 +156,28 @@ def download(job: tuple[str, Path]) -> str | None:
 
 
 def main() -> None:
-    folder, *bboxes = sys.argv[1:]
+    folder, *areas_wanted = sys.argv[1:]
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     areas = available()
 
-    names = set()
-    for bbox in bboxes:
-        west, south, east, north = (float(n) for n in bbox.split(","))
-        if east < west:  # the box crosses the 180th meridian
-            east += 360
-        for lat in range(math.floor(south), math.ceil(north)):
-            for lng in range(math.floor(west), math.ceil(east)):
-                names.add(cell_name((lng + 180) % 360 - 180, lat))
+    names = {
+        cell_name((lng + 180) % 360 - 180, lat)
+        for area in areas_wanted
+        for lng, lat in area_cells(area)
+    } & areas.keys()
+    listing = folder / "area.txt"
+    listing.with_suffix(".tmp").write_text("".join(f"{name}\n" for name in sorted(names)))
+    listing.with_suffix(".tmp").rename(listing)
+
     jobs = []
-    for name in sorted(names & areas.keys()):
+    for name in sorted(names):
         path = folder / f"{name}.hgt.zip"
         if not is_valid(path):
             jobs.append((f"{BASE_URL}/{areas[name]}", path))
 
     if not jobs:
-        print("All the elevation files for the area are here")
+        print(f"All {len(names)} elevation files for the area are here")
         return
     with ThreadPool(8) as pool:
         results = pool.imap_unordered(download, jobs)

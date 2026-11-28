@@ -23,6 +23,7 @@ cd /osm
 OSM="$OSM_FILE"
 PLACES="${OSM_FILE%.osm.pbf}.places.csv.gz"
 BOXES="${OSM_FILE%.osm.pbf}.boxes"
+AREAS="${OSM_FILE%.osm.pbf}.areas"
 URLS="${OSM_FILE%.osm.pbf}.urls"
 WHAT="${1:-all}"
 
@@ -44,6 +45,32 @@ find_boxes() {
       -f pbf,pbf_compression=none -o - \
       | osmium fileinfo --no-progress -e -g data.bbox -F pbf - | tr -d '()' | grep '[0-9]' || true
   done
+}
+
+# Each extract's outline, for the elevation. Geofabrik publishes one beside each extract, and it
+# follows the coast, where a box takes in whole oceans and other countries (North America's
+# reaches Europe). Kept in AREAS as 1.poly, 2.poly, ..., only if every extract has one.
+find_outlines() {
+  rm -rf "$AREAS.tmp"
+  mkdir "$AREAS.tmp"
+  i=0
+  for url in "$@"; do
+    i=$((i + 1))
+    case "$url" in
+      https://download.geofabrik.de/*-latest.osm.pbf) ;;
+      *)
+        rm -rf "$AREAS.tmp"
+        return
+        ;;
+    esac
+    if ! fetch "$AREAS.tmp/$i.poly" "${url%-latest.osm.pbf}.poly"; then
+      echo "Couldn't download the outline of $url, so using the boxes" >&2
+      rm -rf "$AREAS.tmp"
+      return
+    fi
+  done
+  rm -rf "$AREAS"
+  mv "$AREAS.tmp" "$AREAS"
 }
 
 # The URLs an extract in /osm was downloaded from, one per line, if known
@@ -132,6 +159,8 @@ if [ "$WHAT" = all ] || [ "$WHAT" = osm ]; then
   mv "$OSM.tmp" "$OSM"
   mv "$URLS.tmp" "$URLS"
   mv "$BOXES.tmp" "$BOXES"
+  rm -rf "$AREAS"
+  find_outlines "$@"
 fi
 
 # Extracts downloaded before the boxes were kept
@@ -152,10 +181,18 @@ awk -F, '{
 } BEGIN { print "area" } END { print "END" }' "$BOXES" > "$OSM.poly"
 
 if [ "$WHAT" = all ] || [ "$WHAT" = elevation ]; then
+  # Extracts downloaded before the outlines were kept
+  [ -d "$AREAS" ] || find_outlines "$@"
+  if [ -d "$AREAS" ]; then
+    elevation_areas=$(echo "$AREAS"/*.poly)
+  else
+    elevation_areas=$BBOXES
+  fi
   # Only the terrain depends on all of it, so a failure here shouldn't stop the rest
-  # shellcheck disable=SC2086 # one argument per box
-  python3 /elevation.py /srtm $BBOXES \
-    || echo "Some elevation is missing; the topo map will show those areas at sea level"
+  # shellcheck disable=SC2086 # one argument per area
+  python3 /elevation.py /srtm $elevation_areas \
+    || echo "Some elevation is missing; the topo map will show those areas at sea level." \
+      "./maps status counts them, and ./maps setup tries again"
 fi
 
 if [ "$WHAT" = all ] || [ "$WHAT" = places ]; then
