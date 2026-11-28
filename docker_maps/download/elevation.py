@@ -32,14 +32,17 @@ def cell_name(lng: int, lat: int) -> str:
 
 
 def available() -> dict[str, str]:
-    """The file names (e.g. S38E145) that exist, and the area folder each is in."""
-    areas = {}
+    """The cells (e.g. S38E145) that have a file, and its path on the server.
+
+    Some North American files are named without the dot, e.g. North_America/N58W128hgt.zip.
+    """
+    files = {}
     for listing in NAMES.glob("*.txt"):
         for line in listing.read_text().split():
-            areas[line.split(".")[0]] = listing.stem
-    if not areas:
+            files[line[:7]] = f"{listing.stem}/{line}"
+    if not files:
         sys.exit(f"No SRTM file lists in {NAMES}")
-    return areas
+    return files
 
 
 def is_valid(path: Path) -> bool:
@@ -103,7 +106,7 @@ def main() -> None:
     for name in sorted(names & areas.keys()):
         path = folder / f"{name}.hgt.zip"
         if not is_valid(path):
-            jobs.append((f"{BASE_URL}/{areas[name]}/{name}.hgt.zip", path))
+            jobs.append((f"{BASE_URL}/{areas[name]}", path))
 
     if not jobs:
         print("All the elevation files for the area are here")
