@@ -71,8 +71,12 @@ def tile_at(z, lng, lat):
 
 
 def encode_terrarium(elevation):
-    """Elevation in metres -> RGB, as (R*256 + G + B/256) - 32768."""
-    value = elevation.astype(np.float64) + 32768
+    """Elevation in metres -> RGB, as (R*256 + G + B/256) - 32768.
+
+    Rounded to 0.1 m: the finer fractions are noise that PNG can't compress, and leaving them
+    makes the tiles about half as big again.
+    """
+    value = np.round(elevation.astype(np.float64) * 10) / 10 + 32768
     r = np.floor(value / 256)
     g = np.floor(value) % 256
     b = np.floor((value - np.floor(value)) * 256)
@@ -314,7 +318,9 @@ def main(source_dir, out_dir):
         sources = list(pool.map(fill_voids, [(source, filled_dir) for source in sources]))
 
     vrt = f"{building}/elevation.vrt"
-    gdal.BuildVRT(vrt, sources, srcNodata=NODATA, VRTNodata=NODATA)
+    # At the finest resolution of the files, not their average: Copernicus files get narrower
+    # towards the poles, so a world's average would blur the tropics
+    gdal.BuildVRT(vrt, sources, resolution="highest", srcNodata=NODATA, VRTNodata=NODATA)
     west, step_x, _, north, _, step_y = gdal.Open(vrt).GetGeoTransform()
     size_x, size_y = gdal.Open(vrt).RasterXSize, gdal.Open(vrt).RasterYSize
     east, south = west + size_x * step_x, north + size_y * step_y
