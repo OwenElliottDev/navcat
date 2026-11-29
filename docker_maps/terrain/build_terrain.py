@@ -39,7 +39,7 @@ MAX_ZOOM = int(os.environ.get("TERRAIN_MAX_ZOOM", "11"))
 # Warp 4x4 tiles at a time: one 1024px warp beats sixteen small ones
 BLOCK_ZOOM = MAX_ZOOM - 2
 # Bump when the output changes, so existing terrain is rebuilt automatically
-BUILD_VERSION = 3
+BUILD_VERSION = 4
 TILE = 256
 WORLD = 20037508.342789244  # half the width of the Web Mercator world, in metres
 NODATA = -32768
@@ -88,13 +88,21 @@ def write_png(path, elevation):
     gdal.GetDriverByName("PNG").CreateCopy(path, mem)
 
 
+def read_png(path):
+    """A tile written by write_png, back as elevation in metres; missing (all sea) as 0."""
+    if not os.path.exists(path):
+        return np.zeros((TILE, TILE), np.float32)
+    r, g, b = gdal.Open(path).ReadAsArray().astype(np.float32)
+    return r * 256 + g + b / 256 - 32768
+
+
 def halve(elevation):
     """Averages 2x2 pixels, e.g. 512px -> 256px for the next zoom out."""
     h, w = elevation.shape
     return elevation.reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
 
 
-def warp(vrt, bounds, size, resampling="bilinear"):
+def warp(vrt, bounds, size):
     """Elevation for a Web Mercator box, with missing data (sea, voids) as 0."""
     dataset = gdal.Warp(
         "",
@@ -104,7 +112,7 @@ def warp(vrt, bounds, size, resampling="bilinear"):
         outputBounds=bounds,
         width=size,
         height=size,
-        resampleAlg=resampling,
+        resampleAlg="bilinear",
         srcNodata=NODATA,
         dstNodata=NODATA,
     )
@@ -142,11 +150,17 @@ def build_block(job):
     return written
 
 
-def build_overview_tile(job):
-    """A tile below BLOCK_ZOOM, averaged straight from the source data."""
-    vrt, out, z, x, y = job
-    elevation = warp(vrt, tile_bounds(z, x, y), TILE, resampling="average")
-    return write_tiles(out, z, x, y, elevation)
+def build_parent_tile(job):
+    """A tile below BLOCK_ZOOM, averaged from its four tiles one zoom in.
+
+    Not warped from the source data: a zoomed-out tile covers so much of it that a warp takes
+    about a GB, too much for a worker per core.
+    """
+    out, z, x, y = job
+    children = [
+        [read_png(f"{out}/{z + 1}/{2 * x + dx}/{2 * y + dy}.png") for dx in (0, 1)] for dy in (0, 1)
+    ]
+    return write_tiles(out, z, x, y, halve(np.block(children)))
 
 
 def tiles_with_data(cells, z, west, south, east, north):
@@ -310,18 +324,18 @@ def main(source_dir, out_dir):
 
     # Full detail: one warp per block, written at several zooms
     blocks = [(vrt, building, x, y) for x, y in tiles_with_data(cells, BLOCK_ZOOM, *area)]
-    # Zoomed out: a warp per tile, averaging the source (few tiles, each covering a lot)
-    overviews = [
-        (vrt, building, z, x, y)
-        for z in range(BLOCK_ZOOM)
-        for x, y in tiles_with_data(cells, z, *area)
-    ]
-    print(
-        f"{len(blocks)} blocks for zooms {BLOCK_ZOOM}-{MAX_ZOOM}, {len(overviews)} tiles below, on {os.cpu_count()} cores"
-    )
+    print(f"{len(blocks)} blocks for zooms {BLOCK_ZOOM}-{MAX_ZOOM}, on {os.cpu_count()} cores")
     with workers() as pool:
         written = sum(pool.map(build_block, blocks, chunksize=4))
-        written += sum(pool.map(build_overview_tile, overviews))
+        # Zoomed out: each zoom from the one before
+        for z in range(BLOCK_ZOOM - 1, -1, -1):
+            below = glob.glob(f"{building}/{z + 1}/*/*.png")
+            parents = {
+                (int(path.split("/")[-2]) // 2, int(path.split("/")[-1][:-4]) // 2)
+                for path in below
+            }
+            jobs = [(building, z, x, y) for x, y in sorted(parents)]
+            written += sum(pool.map(build_parent_tile, jobs, chunksize=16))
 
     write_png(f"{building}/empty.png", np.zeros((TILE, TILE)))
     with open(f"{building}/info.json", "w") as f:
