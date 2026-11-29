@@ -1,6 +1,6 @@
 #!/bin/sh
 # Downloads the OSM extract that GraphHopper, Planetiler and the POI import read, then the
-# SRTM elevation for its area (GraphHopper and the terrain) and Overture Maps places for it
+# Copernicus elevation for its area (the topo map's terrain) and Overture Maps places for it
 # (merged into browse and search by the POI import). OSM_URL can list several extracts, which
 # are merged into one.
 #
@@ -190,7 +190,7 @@ if [ "$WHAT" = all ] || [ "$WHAT" = elevation ]; then
   fi
   # Only the terrain depends on all of it, so a failure here shouldn't stop the rest
   # shellcheck disable=SC2086 # one argument per area
-  python3 /elevation.py /srtm $elevation_areas \
+  python3 /elevation.py /elevation $elevation_areas \
     || echo "Some elevation is missing; the topo map will show those areas at sea level." \
       "./maps status counts them, and ./maps setup tries again"
 fi

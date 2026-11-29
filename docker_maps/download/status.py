@@ -79,12 +79,12 @@ def gtfs_rows(feed: zipfile.ZipFile, name: str):
 
 def elevation_count() -> str:
     """How many of the elevation files the area needs (listed by maps-download) are here."""
-    folder = DATA / "graphhopper" / "srtm"
+    folder = DATA / "elevation"
     try:
         wanted = (folder / "area.txt").read_text().split()
     except OSError:
         return "unknown until the next ./maps setup"
-    have = sum((folder / f"{name}.hgt.zip").exists() for name in wanted)
+    have = sum((folder / f"{name}.tif").exists() for name in wanted)
     if have == len(wanted):
         return f"all {have} files"
     return f"{have} of {len(wanted)} files; ./maps setup tries again for the rest"
@@ -114,7 +114,7 @@ def main() -> None:
     rows = [
         ("Map data (OSM)", age(osm) + (f", data from {data_date}" if data_date else "")),
         ("Places (Overture)", age(places)),
-        ("Elevation (SRTM)", elevation_count()),
+        ("Elevation (Copernicus)", elevation_count()),
         ("Map tiles", age(DATA / "tiles" / os.environ["TILES_FILE"])),
         ("Routing graph", age(DATA / "graphhopper" / "default-gh" / "properties.txt")),
         ("Search index", search_index_date()),

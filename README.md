@@ -107,7 +107,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for running the tests.
 - **[OpenStreetMap](https://www.openstreetmap.org/copyright)**: the map, routing, search and most places. © OpenStreetMap contributors, ODbL.
 - **[Overture Maps](https://docs.overturemaps.org/attribution/) places**: businesses and places OpenStreetMap doesn't have yet, kept only above 0.7 confidence. Where OpenStreetMap already has the place, Overture only fills in missing contact details. Mostly CDLA-Permissive 2.0; places from Foursquare are Apache 2.0 (© 2024 Foursquare Labs, Inc.).
 - **GTFS timetables**: public transport, under each publisher's licence.
-- **SRTM elevation**: route elevation and the topo map's terrain.
+- **SRTM elevation**: route elevation, downloaded by GraphHopper for the roads it routes on. Public domain (NASA, USGS).
+- **[Copernicus GLO-90](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM) elevation**: the topo map's terrain, downloaded for your area and built into terrain tiles on your server. Produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM™-90.
 
 ## Licence
 

@@ -94,7 +94,7 @@ download_places() {
   compose run --rm maps-download places
 }
 
-# GraphHopper only downloads the elevation files its roads cross; the terrain needs them all
+# The terrain's elevation (GraphHopper downloads its own, for the roads it routes on)
 download_elevation() {
   log "Downloading any missing elevation data"
   compose run --rm maps-download elevation

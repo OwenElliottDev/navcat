@@ -1,7 +1,8 @@
 """Builds terrain tiles for the topo map from local elevation data.
 
-Reads SRTM files (.hgt, .hgt.zip or GeoTIFF) and writes Web Mercator PNG tiles in the
-"terrarium" encoding MapLibre understands:
+Reads elevation files named by their 1x1 degree cell (Copernicus GeoTIFFs, e.g. N58W128.tif, or
+SRTM .hgt and .hgt.zip) and writes Web Mercator PNG tiles in the "terrarium" encoding MapLibre
+understands:
 
     <out>/tiles/{z}/{x}/{y}.png, <out>/tiles/empty.png (sea level), <out>/tiles/info.json
 
@@ -10,8 +11,7 @@ written beside the old ones and swapped in at the end, so a re-run never leaves 
 
 Runs on every `docker compose up` but only builds when the elevation files have changed (set
 FORCE=1 to build anyway). With WAIT_FOR set to a URL, it first waits for that to answer: the
-compose file points it at GraphHopper's health check, as GraphHopper downloads any elevation
-maps-download hasn't (e.g. on data set up before maps-download fetched it).
+compose file points it at GraphHopper's health check, so the two don't load at once.
 
 Usage: python3 build_terrain.py <elevation dir> <output dir>
 """
@@ -34,7 +34,7 @@ from osgeo import gdal
 
 gdal.UseExceptions()
 
-# SRTM is ~90 m; z11 is ~60 m per pixel at these latitudes
+# The elevation is ~90 m; z11 is ~60 m per pixel at these latitudes
 MAX_ZOOM = int(os.environ.get("TERRAIN_MAX_ZOOM", "11"))
 # Warp 4x4 tiles at a time: one 1024px warp beats sixteen small ones
 BLOCK_ZOOM = MAX_ZOOM - 2
@@ -167,14 +167,18 @@ def fill_voids(job):
     become sea level: square pits in the middle of ranges. The sea itself is stored as 0,
     not as a void, so this only ever fills land.
 
-    Every file is copied, voids or not, so all the inputs to the VRT match: GDAL skips
-    files whose format details differ (e.g. GeoTIFF "gray" vs .hgt "undefined").
-    Returns the copy's path.
+    Every SRTM file is copied, voids or not, so all the inputs to the VRT match: GDAL skips
+    files whose format details differ (e.g. GeoTIFF "gray" vs .hgt "undefined"). A GeoTIFF
+    without voids (Copernicus has none) is used as it is, as a world of copies would take
+    about 100 GB. Returns the path to use.
     """
     source, filled_dir = job
     copy = gdal.GetDriverByName("MEM").CreateCopy("", gdal.Open(source))
     band = copy.GetRasterBand(1)
-    if np.any(band.ReadAsArray() == NODATA):
+    has_voids = np.any(band.ReadAsArray() == NODATA)
+    if not has_voids and source.endswith((".tif", ".tiff")):
+        return source
+    if has_voids:
         # Search across the whole file, so even large voids get filled
         size = max(copy.RasterXSize, copy.RasterYSize)
         gdal.FillNodata(band, None, maxSearchDist=size, smoothingIterations=1)

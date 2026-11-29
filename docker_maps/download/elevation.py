@@ -1,31 +1,30 @@
-"""Downloads every SRTM elevation file in some areas that's missing or damaged.
+"""Downloads the Copernicus GLO-90 elevation for some areas, for the topo map's terrain.
 
 Usage: elevation.py FOLDER AREA [AREA ...]
 
 Each AREA is an extract's outline as an Osmosis .poly file (Geofabrik publishes one for each), or
-a WEST,SOUTH,EAST,NORTH box. The names of the files the areas need go in FOLDER/area.txt, so the
-terrain is built from those and not whatever else is in the folder.
+a WEST,SOUTH,EAST,NORTH box. Files go in FOLDER named by their 1x1 degree cell (e.g.
+N58W128.tif), and the names the areas need in FOLDER/area.txt, so the terrain is built from those
+and not whatever else is in the folder. Files already there are kept.
 
-GraphHopper only downloads the files its roads pass through, and the terrain is built from the
-same folder, so an area without roads (e.g. the outback) would be a square pit at sea level. Files get
-GraphHopper's names and source, so it uses them too. srtm-names/ is GraphHopper's list of the
-files that exist: cells not in it are all sea.
+GLO-90 covers the whole world at about 90 m (SRTM stops at 60°N). Its tile list names every file
+that exists, so a cell not in it is all sea, and one that won't download is a real failure.
+Licensed for reuse with a credit, which the frontend shows with the terrain.
 """
 
+import io
 import math
+import re
 import sys
 import threading
 import time
-import zipfile
 from multiprocessing.pool import ThreadPool
 from pathlib import Path
 
 import pycurl
 from tqdm import tqdm
 
-BASE_URL = "https://srtm.kurviger.de/SRTM3"  # refuses requests without a user agent it knows
-NAMES = Path("/srtm-names")
-HGT_SIZE = 1201 * 1201 * 2
+BASE_URL = "https://copernicus-dem-90m.s3.amazonaws.com"
 # Set once a file fails every retry: the server is likely down, and retrying each of the
 # remaining files would take about an hour for a whole country
 gave_up = threading.Event()
@@ -35,17 +34,34 @@ def cell_name(lng: int, lat: int) -> str:
     return f"{'S' if lat < 0 else 'N'}{abs(lat):02d}{'W' if lng < 0 else 'E'}{abs(lng):03d}"
 
 
-def available() -> dict[str, str]:
-    """The cells (e.g. S38E145) that have a file, and its path on the server.
+def fetch(curl: pycurl.Curl, url: str, out) -> None:
+    curl.setopt(pycurl.URL, url)
+    curl.setopt(pycurl.WRITEDATA, out)
+    curl.setopt(pycurl.FOLLOWLOCATION, True)
+    curl.setopt(pycurl.FAILONERROR, True)
+    curl.setopt(pycurl.LOW_SPEED_TIME, 60)
+    curl.setopt(pycurl.LOW_SPEED_LIMIT, 1000)
+    curl.perform()
 
-    Some North American files are named without the dot, e.g. North_America/N58W128hgt.zip.
-    """
+
+def available() -> dict[str, str]:
+    """The cells (e.g. N58W128) that have a file, and the file's name on the server
+    (e.g. Copernicus_DSM_COG_30_N58_00_W128_00_DEM)."""
+    listing = io.BytesIO()
+    curl = pycurl.Curl()
+    try:
+        fetch(curl, f"{BASE_URL}/tileList.txt", listing)
+    except pycurl.error as error:
+        sys.exit(f"Couldn't get the list of elevation files: {error.args[-1]}")
+    finally:
+        curl.close()
     files = {}
-    for listing in NAMES.glob("*.txt"):
-        for line in listing.read_text().split():
-            files[line[:7]] = f"{listing.stem}/{line}"
+    for line in listing.getvalue().decode().split():
+        match = re.search(r"_([NS]\d\d)_00_([EW]\d{3})_00_", line)
+        if match:
+            files[match[1] + match[2]] = line
     if not files:
-        sys.exit(f"No SRTM file lists in {NAMES}")
+        sys.exit("The list of elevation files is empty")
     return files
 
 
@@ -113,11 +129,12 @@ def area_cells(area: str) -> set[tuple[int, int]]:
 
 
 def is_valid(path: Path) -> bool:
-    """Catches a download that was cut short, or an error page saved in place of the file."""
+    """Catches an error page saved in place of the file. Downloads are only moved into place once
+    complete, so a file cut short never is."""
     try:
-        with zipfile.ZipFile(path) as z:
-            return [entry.file_size for entry in z.infolist()] == [HGT_SIZE]
-    except (OSError, zipfile.BadZipFile):
+        with open(path, "rb") as f:
+            return f.read(4) in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")  # TIFF, BigTIFF
+    except OSError:
         return False
 
 
@@ -127,24 +144,17 @@ def download(job: tuple[str, Path]) -> str | None:
         return None
     partial = path.with_suffix(".tmp")
     curl = pycurl.Curl()
-    curl.setopt(pycurl.URL, url)
-    curl.setopt(pycurl.USERAGENT, "GraphHopper SRTMReader")
-    curl.setopt(pycurl.FOLLOWLOCATION, True)
-    curl.setopt(pycurl.FAILONERROR, True)
-    curl.setopt(pycurl.LOW_SPEED_TIME, 60)
-    curl.setopt(pycurl.LOW_SPEED_LIMIT, 1000)
     try:
         for attempt in range(5):
             time.sleep(2**attempt - 1)
             with open(partial, "wb") as f:
-                curl.setopt(pycurl.WRITEDATA, f)
                 try:
-                    curl.perform()
+                    fetch(curl, url, f)
                 except pycurl.error as error:
                     problem = f"{url}: {error.args[-1]}"
                     continue
             if not is_valid(partial):
-                problem = f"{url}: not an SRTM file"
+                problem = f"{url}: not a GeoTIFF"
                 continue
             partial.rename(path)
             return None
@@ -172,9 +182,9 @@ def main() -> None:
 
     jobs = []
     for name in sorted(names):
-        path = folder / f"{name}.hgt.zip"
+        path = folder / f"{name}.tif"
         if not is_valid(path):
-            jobs.append((f"{BASE_URL}/{areas[name]}", path))
+            jobs.append((f"{BASE_URL}/{areas[name]}/{areas[name]}.tif", path))
 
     if not jobs:
         print(f"All {len(names)} elevation files for the area are here")
