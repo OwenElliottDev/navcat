@@ -181,8 +181,15 @@ awk -F, '{
 } BEGIN { print "area" } END { print "END" }' "$BOXES" > "$OSM.poly"
 
 if [ "$WHAT" = all ] || [ "$WHAT" = elevation ]; then
-  # Extracts downloaded before the outlines were kept
-  [ -d "$AREAS" ] || find_outlines "$@"
+  # Extracts downloaded before the outlines were kept: from the URLs they came from, as OSM_URL
+  # may have changed since
+  if [ ! -d "$AREAS" ]; then
+    extract_urls=$(sources "$OSM")
+    set -f
+    # shellcheck disable=SC2086 # split into URLs
+    [ -z "$extract_urls" ] || find_outlines $extract_urls
+    set +f
+  fi
   if [ -d "$AREAS" ]; then
     elevation_areas=$(echo "$AREAS"/*.poly)
   else
