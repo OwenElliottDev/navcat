@@ -129,7 +129,7 @@ run_otp_build() {
 # Planetiler builds into another file, which replaces the old tiles once it's finished
 build_tiles() {
   export TILES_BUILD_FILE=building.mbtiles
-  heavy run_planetiler || { unset TILES_BUILD_FILE; return 1; }
+  heavy run_planetiler || { unset TILES_BUILD_FILE; in_data 'rm -f tiles/building.mbtiles'; return 1; }
   unset TILES_BUILD_FILE
   in_data 'mv tiles/building.mbtiles "tiles/$TILES_FILE"'
   if is_running maps-tileserver; then compose restart maps-tileserver; fi
