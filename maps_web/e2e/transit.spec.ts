@@ -42,14 +42,12 @@ test('an opened journey is broken into walks and rides', async ({ page, isMobile
   await planJourney(page)
   // Nothing to start until a journey is opened
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0)
-  // On phones the sheet stays where it is
   const sheet = page.locator('.sheet')
   const sheetAt = isMobile ? (await sheet.boundingBox())!.y : 0
   await page.locator('.itinerary').nth(0).click()
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({
     ratio: 1,
   })
-  if (isMobile) expect((await sheet.boundingBox())!.y).toBe(sheetAt)
 
   const legs = page.locator('.legs > li')
   await expect(legs).toHaveCount(3)
@@ -59,31 +57,39 @@ test('an opened journey is broken into walks and rides', async ({ page, isMobile
   await expect(legs.nth(1)).toContainText('8:20 am Queen Victoria Market/Elizabeth St #7')
 
   await page.getByRole('button', { name: 'Options' }).click()
+  // On phones the options come back at the height they were
+  if (isMobile) await expect.poll(async () => (await sheet.boundingBox())!.y).toBe(sheetAt)
   await page.locator('.itinerary').nth(1).click()
   await expect(legs.nth(1)).toContainText('Train towards Craigieburn')
   await expect(legs.nth(2)).toContainText('Walk 600 m to Destination')
 })
 
-test('any transport is used until some kinds are picked', async ({ page, stack }) => {
+test('any transport is used until some kinds are unticked', async ({ page, stack }) => {
   await planJourney(page)
   await page.getByRole('button', { name: 'Any transport' }).click()
   const modes = page.getByRole('menu', { name: 'Use only these kinds of transport' })
   const mode = (name: string) => modes.getByRole('menuitemcheckbox', { name })
   await expect(modes.getByRole('menuitemcheckbox')).toHaveText(['Train', 'Tram', 'Bus'])
-  await expect(modes.getByRole('menuitemcheckbox', { checked: true })).toHaveCount(0)
+  await expect(modes.getByRole('menuitemcheckbox', { checked: true })).toHaveCount(3)
 
-  await mode('Train').click()
-  await mode('Bus').click()
-  await expect(mode('Train')).toHaveAttribute('aria-checked', 'true')
+  await mode('Tram').click()
+  await expect(mode('Tram')).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByRole('button', { name: 'Train, Bus' })).toBeVisible()
   await expect(page.locator('.itinerary')).toHaveCount(1)
   expect(planRequests(stack).at(-1)!.variables!.modes).toEqual({
     transit: { transit: [{ mode: 'RAIL' }, { mode: 'BUS' }] },
   })
 
-  // With none picked it's any again
-  await mode('Train').click()
+  // The last one ticked stays ticked
   await mode('Bus').click()
+  await mode('Train').click({ force: true })
+  await expect(mode('Train')).toHaveAttribute('aria-checked', 'true')
+  await expect(mode('Train')).toHaveAttribute('aria-disabled', 'true')
+
+  // With every kind ticked again it's any
+  await mode('Tram').click()
+  await mode('Bus').click()
+  await expect(page.getByRole('button', { name: 'Any transport' })).toBeVisible()
   await expect(page.locator('.itinerary')).toHaveCount(2)
   expect(planRequests(stack).at(-1)!.variables).not.toHaveProperty('modes')
 })

@@ -35,7 +35,7 @@ export function TransitCard({ plan, opened, onOpen, onLegClick, onStart }: Trans
             {formatClock(opened.start)} – {formatClock(opened.end)}
           </span>
         </div>
-        <div className="route-actions">
+        <div className="route-actions" data-sheet-peek data-sheet-low>
           <button type="button" className="button button--primary route-start" onClick={onStart}>
             <Icon name="navigate" />
             Start
@@ -56,7 +56,8 @@ export function TransitCard({ plan, opened, onOpen, onLegClick, onStart }: Trans
     <section className="card transit-card">
       <ul className="itineraries">
         {plan.data.map((itinerary, i) => (
-          <li key={i}>
+          // Low height shows the first option, as it shows a route's summary for other modes
+          <li key={i} data-sheet-peek={i === 0 || undefined} data-sheet-low={i === 0 || undefined}>
             <button type="button" className="itinerary" onClick={() => onOpen(itinerary)}>
               <span className="itinerary__times">
                 {formatClock(itinerary.start)} – {formatClock(itinerary.end)}
