@@ -319,8 +319,16 @@ def main(source_dir, out_dir):
 
     vrt = f"{building}/elevation.vrt"
     # At the finest resolution of the files, not their average: Copernicus files get narrower
-    # towards the poles, so a world's average would blur the tropics
-    gdal.BuildVRT(vrt, sources, resolution="highest", srcNodata=NODATA, VRTNodata=NODATA)
+    # towards the poles, so a world's average would blur the tropics. Bilinear, as the default
+    # (nearest) would stretch the wider ones into steps
+    gdal.BuildVRT(
+        vrt,
+        sources,
+        resolution="highest",
+        resampleAlg="bilinear",
+        srcNodata=NODATA,
+        VRTNodata=NODATA,
+    )
     west, step_x, _, north, _, step_y = gdal.Open(vrt).GetGeoTransform()
     size_x, size_y = gdal.Open(vrt).RasterXSize, gdal.Open(vrt).RasterYSize
     east, south = west + size_x * step_x, north + size_y * step_y
