@@ -13,6 +13,7 @@ Licensed for reuse with a credit, which the frontend shows with the terrain.
 """
 
 import io
+import itertools
 import math
 import re
 import sys
@@ -95,6 +96,22 @@ def read_poly(path: Path) -> list[list[tuple[float, float]]]:
     return rings
 
 
+def edge_cells(a: tuple[float, float], b: tuple[float, float]) -> set[tuple[int, int]]:
+    """The 1x1 degree cells a straight edge passes through, even just across a corner."""
+    (x1, y1), (x2, y2) = a, b
+    # Where the edge crosses a whole degree of either; between two of those it's in one cell
+    ts = {0.0, 1.0}
+    for p1, p2 in ((x1, x2), (y1, y2)):
+        if p1 != p2:
+            low, high = sorted((p1, p2))
+            ts.update((n - p1) / (p2 - p1) for n in range(math.ceil(low), math.floor(high) + 1))
+    ts = sorted(ts)
+    return {
+        (math.floor(x1 + (x2 - x1) * t), math.floor(y1 + (y2 - y1) * t))
+        for t in ((start + end) / 2 for start, end in itertools.pairwise(ts))
+    }
+
+
 def poly_cells(rings: list[list[tuple[float, float]]]) -> set[tuple[int, int]]:
     """The 1x1 degree cells that overlap a polygon: those along its edges, and those inside it.
 
@@ -103,12 +120,8 @@ def poly_cells(rings: list[list[tuple[float, float]]]) -> set[tuple[int, int]]:
     """
     edges = [(a, b) for ring in rings for a, b in zip(ring, ring[1:] + ring[:1])]
     cells = set()
-    # Along the edges, in steps shorter than a cell
-    for (x1, y1), (x2, y2) in edges:
-        steps = math.ceil(max(abs(x2 - x1), abs(y2 - y1)) / 0.25) + 1
-        for i in range(steps + 1):
-            t = i / steps
-            cells.add((math.floor(x1 + (x2 - x1) * t), math.floor(y1 + (y2 - y1) * t)))
+    for a, b in edges:
+        cells |= edge_cells(a, b)
     # Inside: a cell whose centre is inside, found a row at a time (even-odd, so holes count)
     lats = [y for ring in rings for _, y in ring]
     for lat in range(math.floor(min(lats)), math.ceil(max(lats))):
