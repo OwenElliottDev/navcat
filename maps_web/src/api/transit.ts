@@ -174,12 +174,16 @@ export async function planTransit(
   const { edges, routingErrors } = data.data.planConnection
   if (!edges.length) throw new TransitPlanError(routingErrors[0]?.code ?? 'NO_TRANSIT_CONNECTION')
 
-  return edges
-    .map(({ node }) => ({
-      start: node.start,
-      end: node.end,
-      duration: node.duration,
-      legs: node.legs.map(toLeg),
-    }))
-    .toSorted((a, b) => a.duration - b.duration)
+  const journeys = edges.map(({ node }) => ({
+    start: node.start,
+    end: node.end,
+    duration: node.duration,
+    legs: node.legs.map(toLeg),
+  }))
+  // The first to arrive, or arriving by a time the last to leave; the quicker of two that tie
+  return journeys.toSorted(
+    time?.type === 'arriveBy'
+      ? (a, b) => Date.parse(b.start) - Date.parse(a.start) || a.duration - b.duration
+      : (a, b) => Date.parse(a.end) - Date.parse(b.end) || a.duration - b.duration,
+  )
 }
