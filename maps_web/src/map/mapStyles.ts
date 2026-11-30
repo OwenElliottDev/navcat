@@ -147,8 +147,9 @@ export interface TerrainUrls {
   maxzoom: number
 }
 
-// Built locally from the SRTM data GraphHopper downloads (public domain)
-const TERRAIN_ATTRIBUTION = 'Elevation: SRTM (NASA, USGS)'
+// Built locally from Copernicus GLO-90, whose licence requires this notice word for word
+const TERRAIN_ATTRIBUTION =
+  'produced using Copernicus WorldDEM™-90 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved'
 
 const CONTOUR_COLOUR = '#a17c52'
 

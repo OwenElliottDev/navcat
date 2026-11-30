@@ -79,14 +79,15 @@ services:
       - ${MAPS_DATA_DIR:-./maps_data}/osm:/osm:ro
     entrypoint: ["sh", "/import/import-pois.sh"]
 
-  # Runs on every `up` once GraphHopper is healthy, but only rebuilds when the elevation changes
+  # Runs on every `up` once GraphHopper is healthy (so the two don't load at once), but only
+  # rebuilds when the elevation changes
   maps-terrain-build:
     image: owenelliottdev/navcat-terrain:${MAPS_TAG:-latest}
     container_name: navcat-terrain-build
     environment:
       WAIT_FOR: http://maps-graphhopper:8989/health
     volumes:
-      - ${MAPS_DATA_DIR:-./maps_data}/graphhopper/srtm:/elevation:ro
+      - ${MAPS_DATA_DIR:-./maps_data}/elevation:/elevation:ro
       - ${MAPS_DATA_DIR:-./maps_data}/terrain:/terrain
 
   maps-graphhopper:
@@ -200,7 +201,7 @@ services:
       OVERTURE_RELEASE: ${OVERTURE_RELEASE:-}
     volumes:
       - ${MAPS_DATA_DIR:-./maps_data}/osm:/osm
-      - ${MAPS_DATA_DIR:-./maps_data}/graphhopper/srtm:/srtm
+      - ${MAPS_DATA_DIR:-./maps_data}/elevation:/elevation
 
   # Runs ./maps's shell commands in the data folder
   maps-data:
