@@ -15,6 +15,8 @@ export interface Overlays {
 }
 
 const MARGIN = 40
+/** MapLibre's default marker, which stands above the point it marks */
+const PIN_HEIGHT = 41
 const NO_PADDING: Padding = { top: 0, right: 0, bottom: 0, left: 0 }
 
 /** Shrinks padding so at least `room` pixels of map are left each way to fit things into. */
@@ -30,20 +32,42 @@ function leaveRoom(padding: Padding, height: number, room = 120): Padding {
   return { top, right, bottom, left }
 }
 
-/** Padding that keeps what the map zooms to clear of the panel (or top bar and sheet on phones). */
-function paddingAround({ panel, top }: Overlays, map: Map): Padding {
+/** The map hidden by the panel (or top bar and sheet on phones), with a margin. */
+function covered({ panel, top }: Overlays, map: Map): Padding {
   const height = map.getContainer().clientHeight
   if (window.innerWidth > 640) {
     const right = panel.current?.getBoundingClientRect().right ?? 0
-    const bottom = height - viewportHeight() + 50
-    return leaveRoom({ top: 50, right: 70, bottom, left: right + MARGIN }, height)
+    return { top: 50, right: 70, bottom: height - viewportHeight() + 50, left: right + MARGIN }
   }
 
   const topBar = top.current?.getBoundingClientRect().bottom ?? 0
   // The height the sheet is opening to, which it may not have reached yet
   const sheet = parseFloat(document.documentElement.style.getPropertyValue('--sheet-visible'))
   const bottom = height - viewportHeight() + (sheet || 0) + 20
-  return leaveRoom({ top: topBar + 20, right: MARGIN, bottom, left: MARGIN }, height)
+  return { top: topBar + 20, right: MARGIN, bottom, left: MARGIN }
+}
+
+/** Padding that keeps what the map shows clear of the panel (or top bar and sheet on phones). */
+function paddingAround(overlays: Overlays, map: Map): Padding {
+  return leaveRoom(covered(overlays, map), map.getContainer().clientHeight)
+}
+
+/** Padding to zoom to things in: on phones, also clear of the map controls and the pins. */
+function fitPadding(overlays: Overlays, map: Map): Padding {
+  const padding = covered(overlays, map)
+  if (window.innerWidth <= 640) {
+    // The controls down the right, and the same on the left so what's fitted stays centred
+    const controls = map
+      .getContainer()
+      .querySelector('.maplibregl-ctrl-top-right')
+      ?.getBoundingClientRect()
+    const side = controls?.width ? window.innerWidth - controls.left + 16 : MARGIN
+    // The pin's height below too, so a route stays centred
+    padding.top += PIN_HEIGHT
+    padding.bottom += PIN_HEIGHT
+    padding.left = padding.right = side
+  }
+  return leaveRoom(padding, map.getContainer().clientHeight)
 }
 
 export type Camera = ReturnType<typeof useCamera>
@@ -58,7 +82,7 @@ export function useCamera(overlays: Overlays) {
         // is on screen
         requestAnimationFrame(() => {
           if (!map) return
-          const { top, right, bottom, left } = paddingAround(overlays, map)
+          const { top, right, bottom, left } = fitPadding(overlays, map)
           const options = {
             center: [at.lng, at.lat] as [number, number],
             zoom: Math.max(map.getZoom(), minZoom),
@@ -83,7 +107,7 @@ export function useCamera(overlays: Overlays) {
               [east, north],
             ],
             {
-              padding: paddingAround(overlays, map),
+              padding: fitPadding(overlays, map),
               maxZoom: 16,
               ...(flat && { pitch: 0, bearing: 0 }),
             },

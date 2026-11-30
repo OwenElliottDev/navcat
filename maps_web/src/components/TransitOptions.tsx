@@ -111,11 +111,14 @@ function OptionMenu({
 function OptionItem({
   role,
   isOn,
+  isDisabled = false,
   onClick,
   children,
 }: {
   role: 'menuitemradio' | 'menuitemcheckbox'
   isOn: boolean
+  /** aria-disabled rather than disabled, so the arrow keys can still move through it */
+  isDisabled?: boolean
   onClick: () => void
   children: ReactNode
 }) {
@@ -124,8 +127,9 @@ function OptionItem({
       type="button"
       role={role}
       aria-checked={isOn}
+      aria-disabled={isDisabled || undefined}
       className="option-menu__item"
-      onClick={onClick}
+      onClick={isDisabled ? undefined : onClick}
     >
       <Icon name="check" />
       {children}
@@ -164,8 +168,12 @@ export function TransitOptions({
     }
   }
 
+  // None picked means any, which shows as every kind ticked
+  const ticked = only.length ? only : modes
+
   function toggleMode(mode: string) {
-    onOnlyChange(modes.filter((m) => (m === mode) !== only.includes(m)))
+    const picked = modes.filter((m) => (m === mode) !== ticked.includes(m))
+    onOnlyChange(picked.length === modes.length ? [] : picked)
   }
 
   return (
@@ -217,7 +225,9 @@ export function TransitOptions({
             <OptionItem
               key={mode}
               role="menuitemcheckbox"
-              isOn={only.includes(mode)}
+              isOn={ticked.includes(mode)}
+              // At least one kind has to stay ticked
+              isDisabled={ticked.length === 1 && ticked[0] === mode}
               onClick={() => toggleMode(mode)}
             >
               {transitModeLabel(mode)}
