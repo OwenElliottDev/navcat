@@ -80,3 +80,8 @@
 .option-menu__item[aria-checked='false'] .icon {
   visibility: hidden;
 }
+
+.option-menu__item[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
