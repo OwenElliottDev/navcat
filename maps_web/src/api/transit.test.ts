@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { http } from './http'
 import { planTransit, TransitPlanError } from './transit'
+import type { Itinerary } from '../types'
 
 vi.mock('./http', () => ({ http: { post: vi.fn() } }))
 const post = vi.mocked(http.post)
@@ -85,23 +86,41 @@ describe('planTransit', () => {
     })
   })
 
-  it("puts the quickest journeys first, otherwise in OTP's order", async () => {
-    const node = (start: string, duration: number) => ({ start, end: 'e', duration, legs: [] })
-    answer({
-      data: {
-        planConnection: {
-          routingErrors: [],
-          edges: [
-            { node: node('walk', 3540) },
-            { node: node('first tram', 1740) },
-            { node: node('quick tram', 1560) },
-            { node: node('later tram', 1740) },
-          ],
-        },
-      },
+  describe('order', () => {
+    const at = (time: string) => `2026-10-12T${time}:00+11:00`
+    const node = (start: string, end: string) => ({
+      start: at(start),
+      end: at(end),
+      duration: (Date.parse(at(end)) - Date.parse(at(start))) / 1000,
+      legs: [],
     })
-    const journeys = await planTransit(FROM, TO, { time: null, modes: null })
-    expect(journeys.map((j) => j.start)).toEqual(['quick tram', 'first tram', 'later tram', 'walk'])
+    beforeEach(() =>
+      answer({
+        data: {
+          planConnection: {
+            routingErrors: [],
+            edges: [
+              { node: node('08:00', '08:45') },
+              { node: node('09:30', '10:00') },
+              { node: node('08:10', '08:45') },
+              { node: node('08:20', '08:40') },
+            ],
+          },
+        },
+      }),
+    )
+    const starts = (journeys: Itinerary[]) => journeys.map((j) => j.start.slice(11, 16))
+
+    it('puts the first to arrive first, then the quickest', async () => {
+      const journeys = await planTransit(FROM, TO, { time: null, modes: null })
+      expect(starts(journeys)).toEqual(['08:20', '08:10', '08:00', '09:30'])
+    })
+
+    it('puts the last to leave first when arriving by a time, then the quickest', async () => {
+      const time = { type: 'arriveBy' as const, time: '2026-10-12T10:00' }
+      const journeys = await planTransit(FROM, TO, { time, modes: null })
+      expect(starts(journeys)).toEqual(['09:30', '08:20', '08:10', '08:00'])
+    })
   })
 
   it('sends the time and modes only when set', async () => {
