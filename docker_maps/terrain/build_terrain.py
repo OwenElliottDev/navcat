@@ -1,7 +1,8 @@
 """Builds terrain tiles for the topo map from local elevation data.
 
-Reads SRTM files (.hgt, .hgt.zip or GeoTIFF) and writes Web Mercator PNG tiles in the
-"terrarium" encoding MapLibre understands:
+Reads elevation files named by their 1x1 degree cell (Copernicus GeoTIFFs, e.g. N58W128.tif, or
+SRTM .hgt and .hgt.zip) and writes Web Mercator PNG tiles in the "terrarium" encoding MapLibre
+understands:
 
     <out>/tiles/{z}/{x}/{y}.png, <out>/tiles/empty.png (sea level), <out>/tiles/info.json
 
@@ -10,8 +11,7 @@ written beside the old ones and swapped in at the end, so a re-run never leaves 
 
 Runs on every `docker compose up` but only builds when the elevation files have changed (set
 FORCE=1 to build anyway). With WAIT_FOR set to a URL, it first waits for that to answer: the
-compose file points it at GraphHopper's health check, as GraphHopper downloads any elevation
-maps-download hasn't (e.g. on data set up before maps-download fetched it).
+compose file points it at GraphHopper's health check, so the two don't load at once.
 
 Usage: python3 build_terrain.py <elevation dir> <output dir>
 """
@@ -34,12 +34,12 @@ from osgeo import gdal
 
 gdal.UseExceptions()
 
-# SRTM is ~90 m; z11 is ~60 m per pixel at these latitudes
+# The elevation is ~90 m; z11 is ~60 m per pixel at these latitudes
 MAX_ZOOM = int(os.environ.get("TERRAIN_MAX_ZOOM", "11"))
 # Warp 4x4 tiles at a time: one 1024px warp beats sixteen small ones
 BLOCK_ZOOM = MAX_ZOOM - 2
 # Bump when the output changes, so existing terrain is rebuilt automatically
-BUILD_VERSION = 3
+BUILD_VERSION = 4
 TILE = 256
 WORLD = 20037508.342789244  # half the width of the Web Mercator world, in metres
 NODATA = -32768
@@ -71,8 +71,12 @@ def tile_at(z, lng, lat):
 
 
 def encode_terrarium(elevation):
-    """Elevation in metres -> RGB, as (R*256 + G + B/256) - 32768."""
-    value = elevation.astype(np.float64) + 32768
+    """Elevation in metres -> RGB, as (R*256 + G + B/256) - 32768.
+
+    Rounded to 0.1 m: the finer fractions are noise that PNG can't compress, and leaving them
+    makes the tiles about half as big again.
+    """
+    value = np.round(elevation.astype(np.float64) * 10) / 10 + 32768
     r = np.floor(value / 256)
     g = np.floor(value) % 256
     b = np.floor((value - np.floor(value)) * 256)
@@ -88,13 +92,21 @@ def write_png(path, elevation):
     gdal.GetDriverByName("PNG").CreateCopy(path, mem)
 
 
+def read_png(path):
+    """A tile written by write_png, back as elevation in metres; missing (all sea) as 0."""
+    if not os.path.exists(path):
+        return np.zeros((TILE, TILE), np.float32)
+    r, g, b = gdal.Open(path).ReadAsArray().astype(np.float32)
+    return r * 256 + g + b / 256 - 32768
+
+
 def halve(elevation):
     """Averages 2x2 pixels, e.g. 512px -> 256px for the next zoom out."""
     h, w = elevation.shape
     return elevation.reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
 
 
-def warp(vrt, bounds, size, resampling="bilinear"):
+def warp(vrt, bounds, size):
     """Elevation for a Web Mercator box, with missing data (sea, voids) as 0."""
     dataset = gdal.Warp(
         "",
@@ -104,7 +116,7 @@ def warp(vrt, bounds, size, resampling="bilinear"):
         outputBounds=bounds,
         width=size,
         height=size,
-        resampleAlg=resampling,
+        resampleAlg="bilinear",
         srcNodata=NODATA,
         dstNodata=NODATA,
     )
@@ -142,11 +154,17 @@ def build_block(job):
     return written
 
 
-def build_overview_tile(job):
-    """A tile below BLOCK_ZOOM, averaged straight from the source data."""
-    vrt, out, z, x, y = job
-    elevation = warp(vrt, tile_bounds(z, x, y), TILE, resampling="average")
-    return write_tiles(out, z, x, y, elevation)
+def build_parent_tile(job):
+    """A tile below BLOCK_ZOOM, averaged from its four tiles one zoom in.
+
+    Not warped from the source data: a zoomed-out tile covers so much of it that a warp takes
+    about a GB, too much for a worker per core.
+    """
+    out, z, x, y = job
+    children = [
+        [read_png(f"{out}/{z + 1}/{2 * x + dx}/{2 * y + dy}.png") for dx in (0, 1)] for dy in (0, 1)
+    ]
+    return write_tiles(out, z, x, y, halve(np.block(children)))
 
 
 def tiles_with_data(cells, z, west, south, east, north):
@@ -167,14 +185,18 @@ def fill_voids(job):
     become sea level: square pits in the middle of ranges. The sea itself is stored as 0,
     not as a void, so this only ever fills land.
 
-    Every file is copied, voids or not, so all the inputs to the VRT match: GDAL skips
-    files whose format details differ (e.g. GeoTIFF "gray" vs .hgt "undefined").
-    Returns the copy's path.
+    Every SRTM file is copied, voids or not, so all the inputs to the VRT match: GDAL skips
+    files whose format details differ (e.g. GeoTIFF "gray" vs .hgt "undefined"). A GeoTIFF
+    without voids (Copernicus has none) is used as it is, as a world of copies would take
+    about 100 GB. Returns the path to use.
     """
     source, filled_dir = job
     copy = gdal.GetDriverByName("MEM").CreateCopy("", gdal.Open(source))
     band = copy.GetRasterBand(1)
-    if np.any(band.ReadAsArray() == NODATA):
+    has_voids = np.any(band.ReadAsArray() == NODATA)
+    if not has_voids and source.endswith((".tif", ".tiff")):
+        return source
+    if has_voids:
         # Search across the whole file, so even large voids get filled
         size = max(copy.RasterXSize, copy.RasterYSize)
         gdal.FillNodata(band, None, maxSearchDist=size, smoothingIterations=1)
@@ -185,11 +207,21 @@ def fill_voids(job):
 
 
 def elevation_files(folder):
-    """Ignores anything else in the folder, e.g. GraphHopper's caches and partial downloads."""
+    """Ignores anything else in the folder, e.g. GraphHopper's caches and partial downloads.
+
+    With an area.txt (written by maps-download), only the files it names: the folder can also
+    hold files from a bigger area set up before.
+    """
+    try:
+        with open(f"{folder}/area.txt") as f:
+            area = set(f.read().split())
+    except OSError:
+        area = None
     return sorted(
         path
         for path in glob.glob(f"{folder}/*")
         if path.endswith((".hgt.zip", ".hgt", ".tif", ".tiff"))
+        and (area is None or os.path.basename(path)[:7] in area)
     )
 
 
@@ -272,7 +304,7 @@ def main(source_dir, out_dir):
     sources = find_sources(source_dir)
     if not sources:
         sys.exit(
-            f"No elevation files (.hgt, .hgt.zip, .tif) in {source_dir}. Has GraphHopper imported yet?"
+            f"No elevation files (.hgt, .hgt.zip, .tif) in {source_dir}. Run ./maps setup to download them."
         )
     print(f"Building terrain from {len(sources)} elevation files, up to zoom {MAX_ZOOM}")
 
@@ -286,7 +318,17 @@ def main(source_dir, out_dir):
         sources = list(pool.map(fill_voids, [(source, filled_dir) for source in sources]))
 
     vrt = f"{building}/elevation.vrt"
-    gdal.BuildVRT(vrt, sources, srcNodata=NODATA, VRTNodata=NODATA)
+    # At the finest resolution of the files, not their average: Copernicus files get narrower
+    # towards the poles, so a world's average would blur the tropics. Bilinear, as the default
+    # (nearest) would stretch the wider ones into steps
+    gdal.BuildVRT(
+        vrt,
+        sources,
+        resolution="highest",
+        resampleAlg="bilinear",
+        srcNodata=NODATA,
+        VRTNodata=NODATA,
+    )
     west, step_x, _, north, _, step_y = gdal.Open(vrt).GetGeoTransform()
     size_x, size_y = gdal.Open(vrt).RasterXSize, gdal.Open(vrt).RasterYSize
     east, south = west + size_x * step_x, north + size_y * step_y
@@ -296,18 +338,18 @@ def main(source_dir, out_dir):
 
     # Full detail: one warp per block, written at several zooms
     blocks = [(vrt, building, x, y) for x, y in tiles_with_data(cells, BLOCK_ZOOM, *area)]
-    # Zoomed out: a warp per tile, averaging the source (few tiles, each covering a lot)
-    overviews = [
-        (vrt, building, z, x, y)
-        for z in range(BLOCK_ZOOM)
-        for x, y in tiles_with_data(cells, z, *area)
-    ]
-    print(
-        f"{len(blocks)} blocks for zooms {BLOCK_ZOOM}-{MAX_ZOOM}, {len(overviews)} tiles below, on {os.cpu_count()} cores"
-    )
+    print(f"{len(blocks)} blocks for zooms {BLOCK_ZOOM}-{MAX_ZOOM}, on {os.cpu_count()} cores")
     with workers() as pool:
         written = sum(pool.map(build_block, blocks, chunksize=4))
-        written += sum(pool.map(build_overview_tile, overviews))
+        # Zoomed out: each zoom from the one before
+        for z in range(BLOCK_ZOOM - 1, -1, -1):
+            below = glob.glob(f"{building}/{z + 1}/*/*.png")
+            parents = {
+                (int(path.split("/")[-2]) // 2, int(path.split("/")[-1][:-4]) // 2)
+                for path in below
+            }
+            jobs = [(building, z, x, y) for x, y in sorted(parents)]
+            written += sum(pool.map(build_parent_tile, jobs, chunksize=16))
 
     write_png(f"{building}/empty.png", np.zeros((TILE, TILE)))
     with open(f"{building}/info.json", "w") as f:
