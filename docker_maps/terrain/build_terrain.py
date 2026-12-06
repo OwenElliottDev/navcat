@@ -304,7 +304,7 @@ def main(source_dir, out_dir):
     sources = find_sources(source_dir)
     if not sources:
         sys.exit(
-            f"No elevation files (.hgt, .hgt.zip, .tif) in {source_dir}. Has GraphHopper imported yet?"
+            f"No elevation files (.hgt, .hgt.zip, .tif) in {source_dir}. Run ./maps setup to download them."
         )
     print(f"Building terrain from {len(sources)} elevation files, up to zoom {MAX_ZOOM}")
 
