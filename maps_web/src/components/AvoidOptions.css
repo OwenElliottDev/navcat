@@ -1,27 +1,32 @@
 .avoid-options {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .avoid-options__label {
   flex: none;
-  margin-right: 2px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
 }
 
-/* One row on phones, scrolling sideways */
+.avoid-options__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* One row on phones, scrolling sideways past the label */
 @media (max-width: 640px) {
-  .avoid-options {
+  .avoid-options__chips {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
   }
 
-  .avoid-options::-webkit-scrollbar {
+  .avoid-options__chips::-webkit-scrollbar {
     display: none;
   }
 }
