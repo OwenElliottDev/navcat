@@ -23,7 +23,8 @@ async def lifespan(_app: FastAPI):
     await pool.close()
 
 
-app = FastAPI(title="Nav Cat backend", lifespan=lifespan)
+# No redirects for a trailing slash: behind nginx they'd point at the backend's internal address
+app = FastAPI(title="Nav Cat backend", lifespan=lifespan, redirect_slashes=False)
 
 
 # Cross-site HTML forms can only send form or plain-text bodies, so accepting nothing but
@@ -68,17 +69,17 @@ api = APIRouter(prefix="/api")
 
 @api.get("/health")
 async def health(db: Db) -> dict:
+    # Fails without PostGIS; versions aren't returned, as they'd only help an attacker
     cursor = await db.execute(
-        "SELECT version() AS postgres, postgis_lib_version() AS postgis,"
-        " (SELECT to_regclass('poi_import') IS NOT NULL) AS has_pois"
+        "SELECT postgis_lib_version(), to_regclass('poi_import') IS NOT NULL AS has_pois"
     )
     row = await cursor.fetchone()
     assert row is not None
     pois = None
     if row["has_pois"]:
-        cursor = await db.execute("SELECT source, poi_count, imported_at FROM poi_import")
+        cursor = await db.execute("SELECT poi_count, imported_at FROM poi_import")
         pois = await cursor.fetchone()
-    return {"postgres": row["postgres"], "postgis": row["postgis"], "pois": pois}
+    return {"ok": True, "pois": pois}
 
 
 @api.get("/features")

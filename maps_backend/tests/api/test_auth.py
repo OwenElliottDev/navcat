@@ -1,10 +1,15 @@
 """Accounts and sessions, and the rule that writes must be JSON (or an image)."""
 
 
-def test_health_reports_postgis(client):
+def test_health_gives_no_versions(client):
     health = client().get("/api/health").json()
-    assert health["postgres"].startswith("PostgreSQL")
-    assert health["postgis"]
+    assert health["ok"] is True
+    assert set(health) == {"ok", "pois"}
+
+
+def test_no_redirect_for_a_trailing_slash(client):
+    # A redirect would name the backend's internal address, which is the Host nginx sends
+    assert client().get("/api/me/").status == 404
 
 
 def test_writes_must_be_json_or_an_image(client):
