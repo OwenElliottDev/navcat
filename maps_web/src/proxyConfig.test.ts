@@ -87,6 +87,8 @@ const SAMPLE_PATHS = [
   '/api/me',
   '/api/transit',
   '/api/route',
+  '/api/search',
+  '/api/reverse',
   '/api/browse/categories',
   '/api/places/N/123/community',
   '/api/links/preview/uG4HYp~Z.jpg',
