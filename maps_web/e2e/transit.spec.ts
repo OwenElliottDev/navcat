@@ -126,3 +126,14 @@ test('OTP being down says which container to check', async ({ page }) => {
   await planJourney(page)
   await expect(page.getByText(/Public transport isn't responding/)).toBeVisible()
 })
+
+test("a journey OTP couldn't plan says so", async ({ page }) => {
+  await page.route('**/api/transit', (route) =>
+    route.fulfill({
+      status: 502,
+      json: { detail: 'Public transport planning failed.', code: 'transit_failed' },
+    }),
+  )
+  await planJourney(page)
+  await expect(page.getByText("Public transport couldn't plan this journey.")).toBeVisible()
+})

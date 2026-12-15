@@ -14,7 +14,8 @@ from ..pool import Busy, Pool
 router = APIRouter(tags=["transit"])
 log = logging.getLogger(__name__)
 
-TIMEOUT = 30
+# As long as nginx waited when it proxied to OTP itself
+TIMEOUT = 60
 # Journey planning is slow and the API is public, so only a few run at once
 _plans = Pool(4)
 
