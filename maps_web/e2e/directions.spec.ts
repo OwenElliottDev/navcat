@@ -9,6 +9,7 @@ import {
   planRoute,
 } from './helpers'
 import { expect, test, type MockStack } from './mockStack'
+import type { LngLat } from '../src/types'
 
 test('a walk shows time, distance, climb, elevation and steps', async ({ page, stack }) => {
   await openApp(page)
@@ -24,18 +25,11 @@ test('a walk shows time, distance, climb, elevation and steps', async ({ page, s
   await expect(steps.nth(1)).toContainText('1.2 km')
 
   const sent = stack.requestsTo('/api/route').at(-1)!.body as Record<string, unknown>
-  expect(sent).toMatchObject({
+  expect(sent).toEqual({
     profile: 'foot',
-    points: [
-      [144.96706, -37.81827],
-      [144.95679, -37.80762],
-    ],
-    points_encoded: false,
-    instructions: true,
-    elevation: true,
-    details: ['osm_way_id'],
+    from: { lng: 144.96706, lat: -37.81827 },
+    to: { lng: 144.95679, lat: -37.80762 },
   })
-  expect(sent).not.toHaveProperty('custom_model')
 })
 
 test('a walk downloads as GPX', async ({ page }) => {
@@ -57,8 +51,8 @@ test('swapping the ends asks for the route the other way', async ({ page, stack 
   await page.getByRole('button', { name: 'Swap start and destination' }).click()
   await expect(page.getByRole('combobox', { name: 'Start' })).toHaveValue('Queen Victoria Market')
   await expect
-    .poll(() => (stack.requestsTo('/api/route').at(-1)!.body as { points: number[][] }).points[0])
-    .toEqual([144.95679, -37.80762])
+    .poll(() => (stack.requestsTo('/api/route').at(-1)!.body as { from: object }).from)
+    .toEqual({ lng: 144.95679, lat: -37.80762 })
 })
 
 test('driving offers what the routing graph can avoid, and sends it', async ({ page, stack }) => {
@@ -84,11 +78,7 @@ test('driving offers what the routing graph can avoid, and sends it', async ({ p
   await expect(avoid.getByRole('button', { name: 'Tolls' })).toHaveAttribute('aria-pressed', 'true')
   await expect
     .poll(() => stack.requestsTo('/api/route').at(-1)!.body)
-    .toMatchObject({
-      profile: 'car',
-      'ch.disable': true,
-      custom_model: { priority: [{ if: 'toll == ALL', multiply_by: '0.1' }] },
-    })
+    .toMatchObject({ profile: 'car', avoid: ['tolls'] })
 })
 
 test('only the avoid options the backend offers are shown', async ({ page, stack }) => {
@@ -135,16 +125,7 @@ test('walks and rides can avoid steep hills', async ({ page, stack }) => {
   await steep.click()
   await expect
     .poll(() => stack.requestsTo('/api/route').at(-1)!.body)
-    .toMatchObject({
-      profile: 'foot',
-      custom_model: {
-        priority: [
-          { if: 'max_slope >= 12 || max_slope <= -12', multiply_by: '0.05' },
-          { else_if: 'max_slope >= 8 || max_slope <= -8', multiply_by: '0.2' },
-          { else_if: 'max_slope >= 5 || max_slope <= -5', multiply_by: '0.6' },
-        ],
-      },
-    })
+    .toMatchObject({ profile: 'foot', steepHills: true })
 
   // Kept when switching to cycling; switching it off goes back to the usual route
   await page
@@ -155,7 +136,7 @@ test('walks and rides can avoid steep hills', async ({ page, stack }) => {
   await steep.click()
   await expect
     .poll(() => stack.requestsTo('/api/route').at(-1)!.body)
-    .not.toHaveProperty('custom_model')
+    .not.toHaveProperty('steepHills')
 
   // Drives have their own things to avoid
   await page
@@ -214,8 +195,11 @@ test('routing being down says which container to check', async ({ page }) => {
 test('a point away from roads explains what to do', async ({ page }) => {
   await page.route('**/api/route', (route) =>
     route.fulfill({
-      status: 400,
-      json: { message: 'Cannot find point 0: -37.81827,144.96706' },
+      status: 422,
+      json: {
+        detail: "There's no road for that travel mode near a point.",
+        code: 'point_not_found',
+      },
     }),
   )
   await openApp(page)
@@ -288,7 +272,8 @@ async function whatsHere(page: Page, stack: MockStack, at: { x: number; y: numbe
 /** The points of the last route asked for, once it's been asked for */
 async function routePoints(stack: MockStack) {
   await expect.poll(() => stack.requestsTo('/api/route').length).toBeGreaterThan(0)
-  return (stack.requestsTo('/api/route').at(-1)!.body as { points: number[][] }).points
+  const { from, to } = stack.requestsTo('/api/route').at(-1)!.body as Record<string, LngLat>
+  return [from, to].map(({ lng, lat }) => [lng, lat])
 }
 
 test('"Directions from here" elsewhere heads to the "What\'s here?" spot', async ({

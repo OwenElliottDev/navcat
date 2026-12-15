@@ -158,7 +158,7 @@ export class MockStack {
     }
 
     if (route === 'POST /api/route') {
-      return json(routeResponse((body as { profile: string }).profile))
+      return json(routeResponse((body as { profile: string }).profile).paths[0])
     }
 
     if (route === 'POST /api/transit') {

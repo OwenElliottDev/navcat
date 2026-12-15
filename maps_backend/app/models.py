@@ -10,6 +10,11 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
+class Point(ApiModel):
+    lng: float = Field(ge=-180, le=180)
+    lat: float = Field(ge=-90, le=90)
+
+
 class Features(ApiModel):
     """What this server lets people do, so the app can hide what's turned off."""
 

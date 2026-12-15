@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { RouteRule } from '../api/capabilities'
+import type { RouteOptions } from '../api/routing'
 import { shallow } from 'zustand/shallow'
 import { useShallow } from 'zustand/react/shallow'
 import { useBrowse } from '../hooks/useBrowse'
@@ -12,14 +12,16 @@ import type { DataSlice } from './data'
 import { selectIsNavigating, selectIsTransit, selectProfile } from './selectors'
 import { useAppStore } from '.'
 
-/** The rules for the chosen options that apply to the travel mode */
-function routeRules(
-  options: ReturnType<typeof routeOptionsFor>,
+/** The chosen options that apply to the travel mode */
+function routeOptions(
+  offered: ReturnType<typeof routeOptionsFor>,
   avoid: string[],
   avoidSteepHills: boolean,
-): RouteRule[] {
-  const rules = options.avoid.filter((o) => avoid.includes(o.id)).flatMap((o) => o.priority)
-  return avoidSteepHills && options.steepHills ? [...rules, ...options.steepHills] : rules
+): RouteOptions {
+  return {
+    avoid: offered.avoid.filter((o) => avoid.includes(o.id)).map((o) => o.id),
+    steepHills: avoidSteepHills && offered.steepHills !== null,
+  }
 }
 
 /** Copies a value into the store when it changes (fetch states are rebuilt on every render). */
@@ -75,7 +77,7 @@ export function TripData() {
       isTransit ? null : from,
       isTransit ? null : to,
       profile,
-      routeRules(routeOptionsFor(routing, profile), avoid, avoidSteepHills),
+      routeOptions(routeOptionsFor(routing, profile), avoid, avoidSteepHills),
     ),
   )
   useKeep(

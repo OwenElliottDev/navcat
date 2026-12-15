@@ -10,41 +10,23 @@ const TO = { lng: 144.97, lat: -37.8 }
 
 beforeEach(() => {
   post.mockReset()
-  post.mockResolvedValue({ data: { paths: [{ distance: 1 }] } })
+  post.mockResolvedValue({ data: { distance: 1 } })
 })
 
 const body = () => post.mock.calls[0][1] as Record<string, unknown>
 
 describe('getRoute', () => {
-  it('asks GraphHopper for the route with what navigation needs', async () => {
+  it('asks the backend for a route', async () => {
     expect(await getRoute(FROM, TO, 'foot')).toEqual({ distance: 1 })
     expect(post.mock.calls[0][0]).toBe('/route')
-    expect(body()).toMatchObject({
-      profile: 'foot',
-      points: [
-        [144.96, -37.81],
-        [144.97, -37.8],
-      ],
-      points_encoded: false,
-      instructions: true,
-      details: ['osm_way_id'],
-    })
-    // The fast (CH) routing stays on without anything to avoid
-    expect(body()).not.toHaveProperty('custom_model')
-    expect(body()).not.toHaveProperty('ch.disable')
+    expect(body()).toEqual({ profile: 'foot', from: FROM, to: TO })
   })
 
-  it('steers the route with the rules as a custom model', async () => {
-    const rules = [
-      { if: 'toll == ALL', multiply_by: '0.1' },
-      { if: 'road_class == MOTORWAY', multiply_by: '0.1' },
-    ]
-    await getRoute(FROM, TO, 'car', rules)
-    expect(body()).toMatchObject({ 'ch.disable': true, custom_model: { priority: rules } })
-  })
-
-  it('leaves the route alone without rules', async () => {
-    await getRoute(FROM, TO, 'foot', [])
-    expect(body()).not.toHaveProperty('custom_model')
+  it('sends the options chosen', async () => {
+    await getRoute(FROM, TO, 'car', { avoid: ['tolls', 'motorways'], steepHills: false })
+    expect(body()).toEqual({ profile: 'car', from: FROM, to: TO, avoid: ['tolls', 'motorways'] })
+    post.mockClear()
+    await getRoute(FROM, TO, 'foot', { avoid: [], steepHills: true })
+    expect(body()).toEqual({ profile: 'foot', from: FROM, to: TO, steepHills: true })
   })
 })

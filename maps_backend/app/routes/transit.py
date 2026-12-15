@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from .. import upstream
 from ..config import settings
 from ..errors import ApiError
-from ..models import ApiModel
+from ..models import ApiModel, Point
 from ..pool import Busy, Pool
 
 router = APIRouter(tags=["transit"])
@@ -76,11 +76,6 @@ TransitMode = Literal[
     "TRAM",
     "TROLLEYBUS",
 ]
-
-
-class Point(ApiModel):
-    lng: float = Field(ge=-180, le=180)
-    lat: float = Field(ge=-90, le=90)
 
 
 class PlanRequest(ApiModel):
