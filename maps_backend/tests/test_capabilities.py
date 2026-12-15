@@ -1,5 +1,7 @@
 """Reading what GraphHopper and OpenTripPlanner can do into /api/capabilities."""
 
+from unittest.mock import Mock
+
 import anyio
 import pytest
 
@@ -109,6 +111,17 @@ def _rules(monkeypatch, **request):
 
 def test_routes_are_steered_only_by_the_options_offered(monkeypatch):
     assert _rules(monkeypatch, profile="car") == []
+    # Without options, GraphHopper's /info isn't needed
+    monkeypatch.setattr(routes_routing, "fetch_routing", Mock(side_effect=AssertionError))
+    assert (
+        anyio.run(
+            routes_routing.route_rules,
+            RouteRequest.model_validate(
+                {"profile": "car", "from": {"lng": 1, "lat": 2}, "to": {"lng": 3, "lat": 4}}
+            ),
+        )
+        == []
+    )
     assert _rules(monkeypatch, profile="car", avoid=["tolls", "tolls"]) == [
         {"if": "toll == ALL", "multiply_by": "0.1"}
     ]
@@ -118,7 +131,7 @@ def test_routes_are_steered_only_by_the_options_offered(monkeypatch):
 @pytest.mark.parametrize(
     ("request_", "code"),
     [
-        ({"profile": "plane"}, "unknown_mode"),
+        ({"profile": "plane", "avoid": ["tolls"]}, "unknown_mode"),
         ({"profile": "foot", "avoid": ["tolls"]}, "unknown_avoid"),
         ({"profile": "car", "avoid": ["potholes"]}, "unknown_avoid"),
         ({"profile": "car", "steepHills": True}, "unknown_avoid"),

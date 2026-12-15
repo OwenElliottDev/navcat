@@ -13,12 +13,14 @@ from ..pool import Busy, Pool
 
 router = APIRouter(tags=["routing"])
 
-TIMEOUT = 30
+# As long as nginx waited when it proxied to GraphHopper itself
+TIMEOUT = 60
 # Routes with options can't use CH and are slower, and the API is public
 _routes = Pool(8)
 
-# GraphHopper's reasons for a 400 that the request's points can cause
-NO_ROUTE_REASONS = {
+# GraphHopper's reasons for a 400 that the request can cause
+REJECTIONS = {
+    "The profile '": ("There's no such travel mode; /api/capabilities lists them.", "unknown_mode"),
     "Cannot find point": ("There's no road for that travel mode near a point.", "point_not_found"),
     "Point 0 is out of bounds": ("A point is outside the area routing covers.", "outside_area"),
     "Point 1 is out of bounds": ("A point is outside the area routing covers.", "outside_area"),
@@ -41,6 +43,8 @@ class RouteRequest(ApiModel):
 
 async def route_rules(request: RouteRequest) -> list[Rule]:
     """The custom model rules for the request's options, once they're known to apply."""
+    if not request.avoid and not request.steep_hills:
+        return []
     try:
         routing = await run_in_threadpool(fetch_routing)
     except upstream.Unavailable:
@@ -99,7 +103,7 @@ async def route(request: RouteRequest) -> dict:
     except upstream.Unavailable:
         raise ApiError(503, "Routing isn't available right now.", "routing_unavailable")
     except upstream.Rejected as err:
-        for start, (detail, code) in NO_ROUTE_REASONS.items():
+        for start, (detail, code) in REJECTIONS.items():
             if err.reason.startswith(start):
                 raise ApiError(422, detail, code) from err
         raise
