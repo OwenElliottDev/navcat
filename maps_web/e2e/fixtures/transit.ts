@@ -193,11 +193,7 @@ export function transitPlan(allowedModes: string[] | null) {
       itinerary.legs.every((leg) => !leg.transitLeg || allowedModes.includes(leg.mode)),
   )
   return {
-    data: {
-      planConnection: {
-        routingErrors: itineraries.length ? [] : [{ code: 'NO_TRANSIT_CONNECTION' }],
-        edges: itineraries.map((node) => ({ node })),
-      },
-    },
+    routingErrors: itineraries.length ? [] : [{ code: 'NO_TRANSIT_CONNECTION' }],
+    edges: itineraries.map((node) => ({ node })),
   }
 }

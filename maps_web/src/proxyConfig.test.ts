@@ -85,6 +85,7 @@ const SAMPLE_PATHS = [
     .map((l) => l.pattern),
   '/api/road-data/15/29590/20107.mvt',
   '/api/me',
+  '/api/transit',
   '/api/browse/categories',
   '/api/places/N/123/community',
   '/api/links/preview/uG4HYp~Z.jpg',

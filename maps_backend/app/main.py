@@ -10,7 +10,7 @@ from .errors import ApiError
 from .migrations import migrate
 from .models import Features
 from .photos import UnsafePhoto
-from .routes import auth, browse, capabilities, lanes, links, me, places, road_data
+from .routes import auth, browse, capabilities, lanes, links, me, places, road_data, transit
 
 
 @asynccontextmanager
@@ -95,4 +95,5 @@ api.include_router(places.router)
 api.include_router(road_data.router)
 api.include_router(lanes.router)
 api.include_router(links.router)
+api.include_router(transit.router)
 app.include_router(api)

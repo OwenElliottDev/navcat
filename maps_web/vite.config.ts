@@ -6,7 +6,6 @@ import { defineConfig } from 'vite'
 const PHOTON = 'http://localhost:7322'
 const GRAPHHOPPER = 'http://localhost:7989'
 const TILESERVER = 'http://localhost:7080'
-const OTP = 'http://localhost:7088'
 const BACKEND = 'http://localhost:7800'
 
 export default defineConfig({
@@ -46,10 +45,6 @@ export default defineConfig({
       '/api/info': {
         target: GRAPHHOPPER,
         rewrite: (path) => path.replace(/^\/api\/info/, '/info'),
-      },
-      '/api/transit': {
-        target: OTP,
-        rewrite: (path) => path.replace(/^\/api\/transit/, '/otp/gtfs/v1'),
       },
       // Everything else under /api (accounts, browse); listed after the exact matches above
       '/api': { target: BACKEND },

@@ -12,10 +12,7 @@ async function planJourney(page: Page) {
 }
 
 const planRequests = (stack: MockStack) =>
-  stack
-    .requestsTo('/api/transit')
-    .map((r) => r.body as { query: string; variables?: Record<string, unknown> })
-    .filter((body) => body.query.includes('planConnection'))
+  stack.requestsTo('/api/transit').map((r) => r.body as Record<string, unknown>)
 
 test('journey options list times, duration and the lines they use', async ({ page, stack }) => {
   await planJourney(page)
@@ -32,9 +29,9 @@ test('journey options list times, duration and the lines they use', async ({ pag
   await expect(options.nth(0).locator('.itinerary__walk')).toHaveCount(2)
 
   // Leaving now: no time or mode filter sent
-  expect(planRequests(stack).at(-1)!.variables).toEqual({
-    from: { latitude: -37.81827, longitude: 144.96706 },
-    to: { latitude: -37.80762, longitude: 144.95679 },
+  expect(planRequests(stack).at(-1)).toEqual({
+    from: { lng: 144.96706, lat: -37.81827 },
+    to: { lng: 144.95679, lat: -37.80762 },
   })
 })
 
@@ -76,9 +73,7 @@ test('any transport is used until some kinds are unticked', async ({ page, stack
   await expect(mode('Tram')).toHaveAttribute('aria-checked', 'false')
   await expect(page.getByRole('button', { name: 'Train, Bus' })).toBeVisible()
   await expect(page.locator('.itinerary')).toHaveCount(1)
-  expect(planRequests(stack).at(-1)!.variables!.modes).toEqual({
-    transit: { transit: [{ mode: 'RAIL' }, { mode: 'BUS' }] },
-  })
+  expect(planRequests(stack).at(-1)!.modes).toEqual(['RAIL', 'BUS'])
 
   // The last one ticked stays ticked
   await mode('Bus').click()
@@ -91,19 +86,17 @@ test('any transport is used until some kinds are unticked', async ({ page, stack
   await mode('Bus').click()
   await expect(page.getByRole('button', { name: 'Any transport' })).toBeVisible()
   await expect(page.locator('.itinerary')).toHaveCount(2)
-  expect(planRequests(stack).at(-1)!.variables).not.toHaveProperty('modes')
+  expect(planRequests(stack).at(-1)).not.toHaveProperty('modes')
 })
 
-test('a departure time is sent as earliestDeparture', async ({ page, stack }) => {
+test('a departure time is sent as departAt', async ({ page, stack }) => {
   await planJourney(page)
   await page.getByRole('button', { name: 'Leave now' }).click()
   await page.getByRole('menuitemradio', { name: 'Depart at' }).click()
   await page.getByLabel('Departure time', { exact: true }).fill('2026-10-12T08:00')
   await expect(page.getByRole('button', { name: /^Departure time, 12 Oct, 8:00/ })).toBeVisible()
 
-  await expect
-    .poll(() => planRequests(stack).at(-1)!.variables!.dateTime)
-    .toEqual({ earliestDeparture: '2026-10-11T21:00:00.000Z' })
+  await expect.poll(() => planRequests(stack).at(-1)!.departAt).toBe('2026-10-11T21:00:00.000Z')
 })
 
 test('the option menus work from the keyboard', async ({ page }) => {
@@ -119,17 +112,11 @@ test('the option menus work from the keyboard', async ({ page }) => {
 })
 
 test('no connection explains itself', async ({ page }) => {
-  await page.route('**/api/transit', async (route) => {
-    const body = route.request().postDataJSON() as { query: string }
-    if (!body.query.includes('planConnection')) return route.fallback()
-    await route.fulfill({
-      json: {
-        data: {
-          planConnection: { routingErrors: [{ code: 'WALKING_BETTER_THAN_TRANSIT' }], edges: [] },
-        },
-      },
-    })
-  })
+  await page.route('**/api/transit', (route) =>
+    route.fulfill({
+      json: { routingErrors: [{ code: 'WALKING_BETTER_THAN_TRANSIT' }], edges: [] },
+    }),
+  )
   await planJourney(page)
   await expect(page.getByText("It's quicker to walk. Choose Walk for directions.")).toBeVisible()
 })
