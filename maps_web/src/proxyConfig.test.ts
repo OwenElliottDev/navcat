@@ -95,12 +95,28 @@ const SAMPLE_PATHS = [
   '/styles/basic-preview/style.json',
   '/data/v3.json',
   '/fonts/Noto Sans Regular/0-255.pbf',
+  '/styles/basic-preview/sprite@2x.png',
+  '/styles/basic-preview/sprite/default.json',
+  '/data/v3/14/14796/10054.pbf',
   '/terrain/12/3700/2513.png',
+]
+
+// TileServer's on-demand raster and static images, which only the backend may ask for
+const BLOCKED_PATHS = [
+  '/styles/basic-preview/static/144.96,-37.81,14/600x315.png',
+  '/styles/basic-preview/14/14796/10054.png',
+  '/styles/basic-preview/wmts.xml',
+  '/data/v3/14/14796/10054.geojson',
 ]
 
 describe('the dev proxy matches nginx', () => {
   it.each(SAMPLE_PATHS)('%s', (path) => {
     expect(viteTarget(path)).toEqual(nginxTarget(path))
+  })
+
+  it.each(BLOCKED_PATHS)('%s is not passed to TileServer', (path) => {
+    expect(nginxTarget(path).port).toBe(WEB_PORT)
+    expect(() => viteTarget(path)).toThrow('no proxy rule')
   })
 
   it('reads every nginx location', () => {

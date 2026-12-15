@@ -35,7 +35,8 @@ export default defineConfig({
       // Terrain tiles are built locally and served by the web container's nginx
       '^/terrain/': { target: 'http://localhost:7000' },
       // Tileserver builds tile URLs from the Host header, so keep it pointing at this dev server
-      '^/(styles|data|fonts)/': { target: TILESERVER },
+      '^/(styles/[\\w-]+/(style\\.json|sprite[\\w/@-]*\\.(json|png))|fonts/[^/]+/\\d+-\\d+\\.pbf|data/[\\w-]+(\\.json|/\\d+/\\d+/\\d+\\.pbf))$':
+        { target: TILESERVER },
     },
   },
 })
