@@ -113,18 +113,21 @@ def test_routing_offers_the_apps_travel_modes():
 
 @pytest.mark.parametrize("profile", ["foot", "bike", "car"])
 def test_routing_finds_a_route(profile):
-    route = fetch_json(
-        "/api/route",
-        body={
-            "profile": profile,
-            "points": [list(FROM), list(TO)],
-            "points_encoded": False,
-            "instructions": True,
-            "details": ["osm_way_id"],
-        },
-    )
-    path = route["paths"][0]
+    ends = {"from": {"lng": FROM[0], "lat": FROM[1]}, "to": {"lng": TO[0], "lat": TO[1]}}
+    path = fetch_json("/api/route", body={"profile": profile, **ends})
     assert path["distance"] > 0 and path["instructions"]
+    assert "osm_way_id" in path["details"], "no OSM ways for the lane lookup"
+
+
+def test_routing_takes_the_options_it_offers():
+    routing = fetch_json("/api/capabilities")["routing"]
+    ends = {"from": {"lng": FROM[0], "lat": FROM[1]}, "to": {"lng": TO[0], "lat": TO[1]}}
+    avoid = [option["id"] for option in routing["avoid"]]
+    assert fetch_json("/api/route", body={"profile": "car", "avoid": avoid, **ends})["distance"]
+    if routing["steepHills"]:
+        steep_hills = {"profile": "foot", "steepHills": True, **ends}
+        assert fetch_json("/api/route", body=steep_hills)["distance"]
+    assert fetch("/api/info")[0] == 404, "GraphHopper's /info is open to the public"
 
 
 def test_lane_lookup_answers():
