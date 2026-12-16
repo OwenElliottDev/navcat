@@ -9,7 +9,7 @@ from app import capabilities, upstream
 from app.capabilities import AVOIDS, routing_from_info, transit_from_data
 from app.errors import ApiError
 from app.routes import routing as routes_routing
-from app.routes.routing import RouteRequest, route_body
+from app.routes.routing import REJECTIONS, RouteRequest, route_body
 
 INFO = {
     "bbox": [112, -44, 154, -10],
@@ -152,3 +152,18 @@ def test_route_options_turn_off_ch():
     rules = [{"if": "toll == ALL", "multiply_by": "0.1"}]
     assert route_body(request, rules)["custom_model"] == {"priority": rules}
     assert route_body(request, rules)["ch.disable"] is True
+
+
+@pytest.mark.parametrize(
+    ("reason", "code"),
+    [
+        # As GraphHopper 12 words them
+        ("The requested profile 'plane' does not exist.", "unknown_mode"),
+        ("Cannot find point 0: -35.0,150.5", "point_not_found"),
+        ("Point 0 is out of bounds: 0.0,0.0", "outside_area"),
+        ("Point 1 is too far from Point 0: -33.87,151.21", "too_far"),
+        ("Connection between locations not found", "no_route"),
+    ],
+)
+def test_graphhoppers_rejections_are_explained(reason, code):
+    assert next(c for start, (_, c) in REJECTIONS.items() if reason.startswith(start)) == code

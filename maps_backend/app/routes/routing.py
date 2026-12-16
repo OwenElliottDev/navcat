@@ -20,7 +20,10 @@ _routes = Pool(8)
 
 # GraphHopper's reasons for a 400 that the request can cause
 REJECTIONS = {
-    "The profile '": ("There's no such travel mode; /api/capabilities lists them.", "unknown_mode"),
+    "The requested profile '": (
+        "There's no such travel mode; /api/capabilities lists them.",
+        "unknown_mode",
+    ),
     "Cannot find point": ("There's no road for that travel mode near a point.", "point_not_found"),
     "Point 0 is out of bounds": ("A point is outside the area routing covers.", "outside_area"),
     "Point 1 is out of bounds": ("A point is outside the area routing covers.", "outside_area"),
