@@ -6,6 +6,7 @@ a database (`maps_api_test`). tests/api/run.sh starts one in Docker and sets it.
 
 import contextlib
 import itertools
+import json
 import os
 import socket
 import subprocess
@@ -109,6 +110,33 @@ def rejecting(base_url, database_url, photos_dir):
         services = {"PHOTON_URL": url, "TILESERVER_URL": url, "GRAPHHOPPER_URL": url}
         with _serve(database_url, photos_dir, **services) as backend:
             yield Client(backend)
+
+
+class _OtpFails(BaseHTTPRequestHandler):
+    """OTP's answer when planning throws, e.g. for a few metres' walk in OTP 2.10."""
+
+    def log_message(self, format, *args):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = {
+            "errors": [{"message": "Exception while fetching data (/planConnection)"}],
+            "data": {"planConnection": None},
+        }
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+
+@pytest.fixture(scope="session")
+def otp_failing(base_url, database_url, photos_dir):
+    """Another backend whose OTP fails every plan."""
+    with (
+        _fake_service(_OtpFails) as url,
+        _serve(database_url, photos_dir, OTP_URL=url) as backend,
+    ):
+        yield Client(backend)
 
 
 @contextlib.contextmanager

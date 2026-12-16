@@ -130,7 +130,9 @@ async def plan(request: PlanRequest) -> dict:
     except upstream.Unavailable:
         raise ApiError(503, "Public transport isn't available right now.", "transit_unavailable")
     answer = json.loads(body)
-    if not answer.get("data"):
+    # OTP's own failures come back as errors, with planConnection null
+    connection = (answer.get("data") or {}).get("planConnection")
+    if connection is None:
         log.error("OpenTripPlanner couldn't plan: %s", answer.get("errors"))
         raise ApiError(502, "Public transport planning failed.", "transit_failed")
-    return answer["data"]["planConnection"]
+    return connection
