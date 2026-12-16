@@ -92,6 +92,12 @@ def test_map_style_only_points_back_at_this_server():
     assert status == 200 and data, f"no map tile at {tile_path}"
 
 
+def test_tileserver_only_serves_what_the_map_loads():
+    lng, lat = FROM
+    for path in [f"/styles/basic-preview/static/{lng},{lat},14/60x40.png", "/styles.json"]:
+        assert fetch(path)[0] == 404, f"{path} is open to the public"
+
+
 def test_search_finds_places():
     found = fetch_json(
         "/api/search", params={"q": QUERY, "limit": 3, "lat": FROM[1], "lon": FROM[0]}
