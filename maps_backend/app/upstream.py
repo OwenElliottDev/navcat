@@ -59,9 +59,13 @@ def _perform(url: str, timeout: float, setup=None) -> bytes:
     return buffer.getvalue()
 
 
-def get(url: str, timeout: float) -> bytes:
+def get(url: str, timeout: float, headers: list[str] | None = None) -> bytes:
     """The body of a GET that has to succeed (blocking: run it in a thread)."""
-    return _perform(url, timeout)
+
+    def setup(curl: pycurl.Curl) -> None:
+        curl.setopt(pycurl.HTTPHEADER, headers)
+
+    return _perform(url, timeout, setup if headers else None)
 
 
 def post_json(url: str, body: dict, timeout: float) -> bytes:

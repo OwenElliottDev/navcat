@@ -139,6 +139,28 @@ def otp_failing(base_url, database_url, photos_dir):
         yield Client(backend)
 
 
+class _Echoes(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        pass
+
+    def do_GET(self):
+        body = json.dumps({"path": self.path, "language": self.headers["Accept-Language"]})
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+
+@pytest.fixture(scope="session")
+def echoing(base_url, database_url, photos_dir):
+    """Another backend whose Photon answers with what it was asked: the path with its query,
+    and the Accept-Language header."""
+    with (
+        _fake_service(_Echoes) as url,
+        _serve(database_url, photos_dir, PHOTON_URL=url) as backend,
+    ):
+        yield Client(backend)
+
+
 @contextlib.contextmanager
 def _serve(database_url: str, photos_dir: Path, **settings: str):
     port = _free_port()

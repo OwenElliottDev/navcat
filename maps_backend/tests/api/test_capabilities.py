@@ -31,3 +31,18 @@ def test_searches_are_checked(client):
     for query in ["q=cafe&limit=1000", "q=%20", "q=cafe&lat=1", "q=" + "x" * 201]:
         assert client().get(f"/api/search?{query}").status == 422, query
     assert client().get("/api/reverse?lat=91&lon=0").status == 422
+
+
+def test_photon_is_asked_only_what_the_app_asks(echoing):
+    response = echoing.get(
+        "/api/search?q=caf%C3%A9&limit=3&lat=-37.8&lon=144.9&debug=true&layer=house",
+        headers={"Accept-Language": "de-DE,de;q=0.9"},
+    )
+    assert response.json() == {
+        "path": "/api?q=caf%C3%A9&limit=3&lat=-37.8&lon=144.9",
+        "language": "de-DE,de;q=0.9",
+    }
+    reverse = echoing.get("/api/reverse?lat=-37.8&lon=144.9&radius=50").json()
+    assert reverse == {"path": "/reverse?lat=-37.8&lon=144.9", "language": None}
+    odd = echoing.get("/api/reverse?lat=0&lon=0", headers={"Accept-Language": "en<x>"}).json()
+    assert odd["language"] is None
