@@ -1,3 +1,4 @@
+import { apiErrorCode } from '../api/http'
 import { planTransit, TransitPlanError, type TransitOptions } from '../api/transit'
 import type { Itinerary, LngLat } from '../types'
 import { isUnreachable, useFetch, type FetchState } from './useFetch'
@@ -20,6 +21,7 @@ const NO_JOURNEY_MESSAGES: Record<string, string> = {
 
 function errorMessage(err: unknown): string {
   if (err instanceof TransitPlanError) return NO_JOURNEY_MESSAGES[err.code] ?? 'No journey found.'
+  if (apiErrorCode(err) === 'transit_failed') return "Public transport couldn't plan this journey."
   if (isUnreachable(err)) {
     return "Public transport isn't responding. Check that the OTP container is running and its graph is built."
   }

@@ -10,6 +10,7 @@ from app.migrations import MIGRATIONS_DIR
 from app.places import clean_tags, details_from_row
 from app.routes.auth import SignUp
 from app.routes.places import NewPlace, PlaceChanges
+from app.routes.transit import PlanRequest, plan_variables
 
 
 def test_editable_tags_are_trimmed():
@@ -84,3 +85,32 @@ def test_each_osm_value_belongs_to_one_category():
     # A place shows under one browse category; the first value is what new places get
     values = [value for category in CATEGORIES for value in category.osm_values]
     assert len(values) == len(set(values))
+
+
+FROM_TO = {"from": {"lng": 144.96, "lat": -37.81}, "to": {"lng": 144.97, "lat": -37.8}}
+
+
+def test_journeys_only_pass_on_what_was_asked():
+    assert plan_variables(PlanRequest.model_validate(FROM_TO)) == {
+        "from": {"latitude": -37.81, "longitude": 144.96},
+        "to": {"latitude": -37.8, "longitude": 144.97},
+    }
+    request = {**FROM_TO, "arriveBy": "2026-10-05T09:00:00Z", "modes": ["TRAM", "BUS", "TRAM"]}
+    variables = plan_variables(PlanRequest.model_validate(request))
+    assert variables["dateTime"] == {"latestArrival": "2026-10-05T09:00:00+00:00"}
+    assert variables["modes"] == {"transit": {"transit": [{"mode": "TRAM"}, {"mode": "BUS"}]}}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"modes": ["WALK"]},
+        {"modes": []},
+        {"departAt": "2026-10-05T09:00"},  # no zone
+        {"departAt": "2026-10-05T09:00:00Z", "arriveBy": "2026-10-05T10:00:00Z"},
+        {"to": {"lng": 200, "lat": 0}},
+    ],
+)
+def test_journey_requests_are_checked(changes):
+    with pytest.raises(ValidationError):
+        PlanRequest.model_validate({**FROM_TO, **changes})

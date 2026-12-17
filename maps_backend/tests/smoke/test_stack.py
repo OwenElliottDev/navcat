@@ -147,27 +147,16 @@ def test_browse_finds_places_nearby():
 
 
 def test_public_transport_has_timetables_and_plans():
-    status, _, body = fetch("/api/transit", body={"query": "{ routes { mode } }"})
-    if status in (502, 503, 504):
-        pytest.skip("OpenTripPlanner isn't running (public transport may not be set up)")
-    routes = json.loads(body)["data"]["routes"]
-    assert routes, "no public transport routes loaded"
     transit = fetch_json("/api/capabilities")["transit"]
-    assert transit and transit["modes"], "the backend can't see OpenTripPlanner's timetables"
+    if transit is None:
+        pytest.skip("OpenTripPlanner isn't running (public transport may not be set up)")
+    assert transit["modes"], "no public transport routes loaded"
 
-    plan = fetch_json(
-        "/api/transit",
-        body={
-            "query": "query($from: PlanCoordinateInput!, $to: PlanCoordinateInput!) {"
-            " planConnection(origin: {location: {coordinate: $from}},"
-            " destination: {location: {coordinate: $to}}, first: 1) { edges { node { duration } } } }",
-            "variables": {
-                "from": {"longitude": FROM[0], "latitude": FROM[1]},
-                "to": {"longitude": TO[0], "latitude": TO[1]},
-            },
-        },
-    )
-    assert plan["data"]["planConnection"]["edges"], "no journey between SMOKE_FROM and SMOKE_TO"
+    ends = {"from": {"lng": FROM[0], "lat": FROM[1]}, "to": {"lng": TO[0], "lat": TO[1]}}
+    plan = fetch_json("/api/transit", body=ends)
+    assert plan["edges"], f"no journey between SMOKE_FROM and SMOKE_TO: {plan['routingErrors']}"
+    status, _, _ = fetch("/api/transit", body={"query": "{ routes { mode } }"})
+    assert status == 422, "OpenTripPlanner's GraphQL is open to the public"
 
 
 def test_terrain_tiles_when_built():

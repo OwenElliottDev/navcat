@@ -162,9 +162,8 @@ export class MockStack {
     }
 
     if (route === 'POST /api/transit') {
-      const { variables } = body as { variables?: TransitVariables }
-      const allowed = variables?.modes?.transit.transit.map((m) => m.mode) ?? null
-      return json(transitPlan(allowed))
+      const { modes } = body as { modes?: string[] }
+      return json(transitPlan(modes ?? null))
     }
 
     if (route === 'GET /api/capabilities') {
@@ -287,10 +286,6 @@ export class MockStack {
 interface Answer {
   status?: number
   json?: unknown
-}
-
-interface TransitVariables {
-  modes?: { transit: { transit: { mode: string }[] } }
 }
 
 /** The backend's rule for when two searches are the same (maps_backend/app/routes/me.py) */

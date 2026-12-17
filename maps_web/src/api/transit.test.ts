@@ -44,12 +44,8 @@ beforeEach(() => post.mockReset())
 describe('planTransit', () => {
   it('maps OTP itineraries to journeys', async () => {
     answer({
-      data: {
-        planConnection: {
-          routingErrors: [],
-          edges: [{ node: { start: 's', end: 'e', duration: 900, legs: [otpLeg] } }],
-        },
-      },
+      routingErrors: [],
+      edges: [{ node: { start: 's', end: 'e', duration: 900, legs: [otpLeg] } }],
     })
     const [journey] = await planTransit(FROM, TO, { time: null, modes: null })
     expect(journey).toMatchObject({ start: 's', end: 'e', duration: 900 })
@@ -96,17 +92,13 @@ describe('planTransit', () => {
     })
     beforeEach(() =>
       answer({
-        data: {
-          planConnection: {
-            routingErrors: [],
-            edges: [
-              { node: node('08:00', '08:45') },
-              { node: node('09:30', '10:00') },
-              { node: node('08:10', '08:45') },
-              { node: node('08:20', '08:40') },
-            ],
-          },
-        },
+        routingErrors: [],
+        edges: [
+          { node: node('08:00', '08:45') },
+          { node: node('09:30', '10:00') },
+          { node: node('08:10', '08:45') },
+          { node: node('08:20', '08:40') },
+        ],
       }),
     )
     const starts = (journeys: Itinerary[]) => journeys.map((j) => j.start.slice(11, 16))
@@ -124,40 +116,26 @@ describe('planTransit', () => {
   })
 
   it('sends the time and modes only when set', async () => {
-    const noJourney = { data: { planConnection: { routingErrors: [], edges: [] } } }
+    const noJourney = { routingErrors: [], edges: [] }
     answer(noJourney)
     await planTransit(FROM, TO, { time: null, modes: null }).catch(() => {})
-    expect(post.mock.calls[0][1]).toMatchObject({
-      variables: {
-        from: { latitude: -37.81, longitude: 144.96 },
-        to: { latitude: -37.8, longitude: 144.97 },
-      },
-    })
-    expect((post.mock.calls[0][1] as { variables: object }).variables).not.toHaveProperty(
-      'dateTime',
-    )
-    expect((post.mock.calls[0][1] as { variables: object }).variables).not.toHaveProperty('modes')
+    expect(post.mock.calls[0][1]).toEqual({ from: FROM, to: TO })
 
     answer(noJourney)
     const time = { type: 'arriveBy' as const, time: '2026-10-05T09:00' }
     await planTransit(FROM, TO, { time, modes: ['TRAM'] }).catch(() => {})
-    expect(post.mock.calls[1][1]).toMatchObject({
-      variables: {
-        dateTime: { latestArrival: new Date(2026, 9, 5, 9).toISOString() },
-        modes: { transit: { transit: [{ mode: 'TRAM' }] } },
-      },
+    expect(post.mock.calls[1][1]).toEqual({
+      from: FROM,
+      to: TO,
+      arriveBy: new Date(2026, 9, 5, 9).toISOString(),
+      modes: ['TRAM'],
     })
   })
 
   it("says why there's no journey", async () => {
-    answer({
-      data: { planConnection: { routingErrors: [{ code: 'OUTSIDE_SERVICE_PERIOD' }], edges: [] } },
-    })
+    answer({ routingErrors: [{ code: 'OUTSIDE_SERVICE_PERIOD' }], edges: [] })
     const err = await planTransit(FROM, TO, { time: null, modes: null }).catch((e) => e)
     expect(err).toBeInstanceOf(TransitPlanError)
     expect(err.code).toBe('OUTSIDE_SERVICE_PERIOD')
-
-    answer({ errors: [{ message: 'Bad query' }] })
-    await expect(planTransit(FROM, TO, { time: null, modes: null })).rejects.toThrow('Bad query')
   })
 })

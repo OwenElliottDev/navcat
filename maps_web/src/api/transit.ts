@@ -2,47 +2,7 @@ import type { Itinerary, LngLat, TransitLeg, TripTime } from '../types'
 import { decodePolyline } from '../utils/geo'
 import { http } from './http'
 
-// Public transport journeys (OpenTripPlanner's GTFS GraphQL API)
-
-const PLAN_QUERY = `
-  query Plan(
-    $from: PlanCoordinateInput!
-    $to: PlanCoordinateInput!
-    $dateTime: PlanDateTimeInput
-    $modes: PlanModesInput
-  ) {
-    planConnection(
-      origin: { location: { coordinate: $from } }
-      destination: { location: { coordinate: $to } }
-      dateTime: $dateTime
-      modes: $modes
-      first: 5
-    ) {
-      routingErrors { code }
-      edges {
-        node {
-          start
-          end
-          duration
-          legs {
-            mode
-            transitLeg
-            headsign
-            distance
-            duration
-            start { scheduledTime estimated { time } }
-            end { scheduledTime estimated { time } }
-            from { name }
-            to { name }
-            route { shortName longName color textColor }
-            legGeometry { points }
-            steps { distance relativeDirection absoluteDirection streetName bogusName lat lon exit }
-          }
-        }
-      }
-    }
-  }
-`
+// Public transport journeys: the backend asks OpenTripPlanner and passes on its planConnection
 
 /** OTP couldn't plan a journey; `code` says why (e.g. NO_TRANSIT_CONNECTION). */
 export class TransitPlanError extends Error {
@@ -96,14 +56,9 @@ interface OtpItinerary {
   legs: OtpLeg[]
 }
 
-interface PlanResponse {
-  data?: {
-    planConnection: {
-      routingErrors: { code: string }[]
-      edges: { node: OtpItinerary }[]
-    }
-  }
-  errors?: { message: string }[]
+interface PlanConnection {
+  routingErrors: { code: string }[]
+  edges: { node: OtpItinerary }[]
 }
 
 /** Live time when there is one, otherwise the timetable. */
@@ -155,23 +110,15 @@ export async function planTransit(
   { time, modes }: TransitOptions,
   signal?: AbortSignal,
 ): Promise<Itinerary[]> {
-  const at = time && new Date(time.time).toISOString()
-  const variables = {
-    from: { latitude: from.lat, longitude: from.lng },
-    to: { latitude: to.lat, longitude: to.lng },
-    ...(time && {
-      dateTime: time.type === 'arriveBy' ? { latestArrival: at } : { earliestDeparture: at },
-    }),
-    ...(modes && { modes: { transit: { transit: modes.map((mode) => ({ mode })) } } }),
+  const request = {
+    from,
+    to,
+    ...(time && { [time.type]: new Date(time.time).toISOString() }),
+    ...(modes && { modes }),
   }
-  const { data } = await http.post<PlanResponse>(
-    '/transit',
-    { query: PLAN_QUERY, variables },
-    { signal },
-  )
+  const { data } = await http.post<PlanConnection>('/transit', request, { signal })
 
-  if (!data.data) throw new Error(data.errors?.[0]?.message ?? 'Public transport planning failed.')
-  const { edges, routingErrors } = data.data.planConnection
+  const { edges, routingErrors } = data
   if (!edges.length) throw new TransitPlanError(routingErrors[0]?.code ?? 'NO_TRANSIT_CONNECTION')
 
   const journeys = edges.map(({ node }) => ({
