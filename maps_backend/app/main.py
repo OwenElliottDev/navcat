@@ -20,6 +20,7 @@ from .routes import (
     places,
     road_data,
     routing,
+    search,
     transit,
 )
 
@@ -107,5 +108,6 @@ api.include_router(road_data.router)
 api.include_router(lanes.router)
 api.include_router(links.router)
 api.include_router(routing.router)
+api.include_router(search.router)
 api.include_router(transit.router)
 app.include_router(api)
