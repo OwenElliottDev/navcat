@@ -4,7 +4,6 @@ import { defineConfig } from 'vite'
 
 // Ports published by docker-compose.yml
 const PHOTON = 'http://localhost:7322'
-const GRAPHHOPPER = 'http://localhost:7989'
 const TILESERVER = 'http://localhost:7080'
 const BACKEND = 'http://localhost:7800'
 
@@ -37,14 +36,6 @@ export default defineConfig({
       '/api/reverse': {
         target: PHOTON,
         rewrite: (path) => path.replace(/^\/api\/reverse/, '/reverse'),
-      },
-      '/api/route': {
-        target: GRAPHHOPPER,
-        rewrite: (path) => path.replace(/^\/api\/route/, '/route'),
-      },
-      '/api/info': {
-        target: GRAPHHOPPER,
-        rewrite: (path) => path.replace(/^\/api\/info/, '/info'),
       },
       // Everything else under /api (accounts, browse); listed after the exact matches above
       '/api': { target: BACKEND },
