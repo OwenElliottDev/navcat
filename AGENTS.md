@@ -75,7 +75,7 @@ The UI tests fail on any request without a fixture (`e2e/fixtures/`), so a new A
 
 - `/api/road-data/...` → backend (nginx-cached for 7 days)
 - any other `/api/...` → `maps_backend`
-- `/styles|data|fonts/` → TileServer (Host / X-Forwarded-Proto passed so its URLs point back through the proxy)
+- `/styles|data|fonts/` → TileServer, only for what MapLibre loads (style, sprites, fonts, vector tiles); its on-demand raster and static images are 404s, so only the backend's link previews can ask for them (Host / X-Forwarded-Proto passed so its URLs point back through the proxy)
 - `/terrain/...` → static tiles from `maps_data/terrain`, served by the web container's nginx
 - `/go/<code>` (shared links) → the app, with OpenGraph tags from the backend's `/api/links/meta/<code>` put into `index.html` by an nginx SSI include; preview images (`/api/links/preview/`) are rendered by the backend from TileServer and nginx-cached
 
