@@ -25,6 +25,8 @@ STYLE = "basic-preview"
 WIDTH, HEIGHT, SCALE = 600, 315, 2
 # Deeper than this the map has nothing more to show
 MAX_IMAGE_ZOOM = 17
+# The map is drawn in Web Mercator, which stops short of the poles
+MAX_IMAGE_LAT = 85.051129
 PIN_COLOR = "#1A5FC8"  # COLORS.route in maps_web/src/config.ts
 PIN_SIZE = (68, 100)
 SUPERSAMPLE = 4

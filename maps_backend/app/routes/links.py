@@ -115,6 +115,8 @@ async def meta(request: Request, code: str, view: LinkView) -> Response:
 @router.get("/preview/{code}.jpg")
 async def preview(view: LinkView) -> Response:
     """A picture of the map at /go/<code>, pinned for ?m, for link previews."""
+    if abs(view.lat) > link_preview.MAX_IMAGE_LAT:
+        raise HTTPException(404, "There's no map that far north or south.")
     try:
         image = await _renders.run(link_preview.render_image, view)
     except Failed as err:

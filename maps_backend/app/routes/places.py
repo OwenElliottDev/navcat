@@ -290,6 +290,7 @@ async def write_review(
     """Writes your review of a place, replacing your earlier one."""
     if not settings.features.allow_reviews:
         raise HTTPException(403, "Reviews are turned off on this server.")
+    await _load(db, place_type, place_id)  # 404 if it isn't a known place
     cursor = await db.execute(
         "INSERT INTO reviews (place_type, place_id, user_id, rating, body) VALUES (%s, %s, %s, %s, %s)"
         " ON CONFLICT (place_type, place_id, user_id) DO UPDATE SET"
@@ -317,6 +318,7 @@ async def add_photo(
     """Adds a photo, sent as the raw image body (JPEG, PNG or WebP)."""
     if not settings.features.allow_photos:
         raise HTTPException(403, "Adding photos is turned off on this server.")
+    await _load(db, place_type, place_id)  # 404 if it isn't a known place
     if int(request.headers.get("content-length") or 0) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "Photos can be up to 20 MB.")
     data = await request.body()

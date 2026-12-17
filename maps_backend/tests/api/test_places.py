@@ -311,6 +311,13 @@ def test_photos_have_a_size_limit(user):
     assert upload(user(), b"\0" * (20 * 1024 * 1024 + 1)).status == 413
 
 
+def test_reviews_and_photos_need_a_known_place(user, client):
+    c = user()
+    assert c.put("/api/places/O/999999/review", {"rating": 5}).status == 404
+    assert upload(c, phone_photo(300, 200), place="O/999999").status == 404
+    assert client().get("/api/places/O/999999/community").json()["reviewCount"] == 0
+
+
 def test_only_the_uploader_removes_a_photo(user, client, photos_dir: Path):
     owner, other = user(), user()
     photo_id = upload(owner, phone_photo(300, 200)).json()["id"]

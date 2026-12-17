@@ -95,6 +95,11 @@ def test_preview_image_needs_tileserver(client):
     assert client().get(f"/api/links/preview/{CODE}.jpg?m").status == 503
 
 
+@pytest.mark.parametrize("code", ["AAAAAAAA", "~~~~~~~~~~"])  # the south and north poles
+def test_no_preview_image_beyond_the_map(client, code):
+    assert client().get(f"/api/links/preview/{code}.jpg").status == 404
+
+
 def test_link_previews_fall_back_when_a_service_turns_them_down(rejecting, photos_dir):
     meta = rejecting.get(f"/api/links/meta/{CODE}?m")
     assert meta.status == 200, meta.body
