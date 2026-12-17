@@ -65,7 +65,7 @@ def test_web_app_is_served():
 
 def test_backend_has_its_database_and_browse_data():
     health = fetch_json("/api/health")
-    assert health["postgis"], "PostGIS missing"
+    assert health["ok"], "Database or PostGIS missing"
     assert health["pois"] and health["pois"]["poi_count"] > 0, "POIs not imported"
 
 
